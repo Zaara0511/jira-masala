@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
+import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { CreateTaskForm } from "./create-task-form";
 
 interface CreateTaskFormWrapperProps {
@@ -14,6 +15,8 @@ export const CreateTaskFormWrapper = ({
   onCancel
 }: CreateTaskFormWrapperProps) => {
   const workspaceId = useWorkspaceId();
+  // BUG-24: opened from a project page → that project is preselected.
+  const currentProjectId = useProjectId();
 
   const { data: projects, isLoading: isLoadingProjects } = useGetProjects({ workspaceId });
   const { data: members, isLoading: isLoadingMembers } = useGetMembers({ workspaceId });
@@ -47,6 +50,9 @@ export const CreateTaskFormWrapper = ({
       onCancel={onCancel}
       projectOptions={projectOptions ?? []}
       memberOptions={memberOptions ?? []}
+      defaultProjectId={
+        projectOptions?.some((p) => p.id === currentProjectId) ? currentProjectId : undefined
+      }
     />
   );
 };

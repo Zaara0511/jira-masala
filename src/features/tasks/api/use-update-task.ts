@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.tasks[":taskId"]["$patch"], 200>;
 type RequestType = InferRequestType<typeof client.api.tasks[":taskId"]["$patch"]>;
@@ -27,8 +28,7 @@ export const useUpdateTask = () => {
     onSuccess: ({ data }) => {
       toast.success("Story updated");
 
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
-      queryClient.invalidateQueries({ queryKey: ["task", data.$id] });
+      invalidateTaskData(queryClient, data.$id);
     },
     onError: () => {
       toast.error("Failed to update story");

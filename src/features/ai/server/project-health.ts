@@ -29,7 +29,7 @@ import {
 
 // ─── Types ───────────────────────────────────────────────────────
 
-export type HealthStatus = "HEALTHY" | "GOOD" | "AT_RISK" | "CRITICAL" | "SEVERE";
+export type HealthStatus = "HEALTHY" | "GOOD" | "AT_RISK" | "CRITICAL" | "SEVERE" | "NO_STORIES";
 export type RiskSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskType =
   | "OVERDUE_TASKS"
@@ -82,12 +82,16 @@ export interface StatusDistribution {
 
 export interface ProjectHealthResult {
   projectName: string;
+  /** BUG-09: true when the project has no stories; scores are not meaningful. */
+  isEmpty: boolean;
   healthScore: number;
   healthStatus: HealthStatus;
   completionRate: number;
   totalTasks: number;
   completedTasks: number;
+  /** Stories in IN_PROGRESS or IN_REVIEW. */
   activeTasks: number;
+  /** BUG-10: stories in the BACKLOG column only (matches the Kanban board). */
   backlogTasks: number;
   overdueTaskCount: number;
   dueTodayTaskCount: number;
@@ -214,7 +218,9 @@ export async function analyzeProjectHealth(
   const completedTasks = tasks.filter((t) => completedStatuses.includes(t.status));
   const incompleteTasks = tasks.filter((t) => !completedStatuses.includes(t.status));
   const activeTasks = tasks.filter((t) => activeStatuses.includes(t.status));
-  const backlogTasks = tasks.filter((t) => backlogStatuses.includes(t.status));
+  // Not started yet (BACKLOG + TODO); used for the high-priority backlog risk.
+  const notStartedTasks = tasks.filter((t) => backlogStatuses.includes(t.status));
+  const backlogColumnTasks = tasks.filter((t) => t.status === TaskStatus.BACKLOG);
 
   const overdueTasks = incompleteTasks.filter((t) => {
     const d = due(t);
@@ -241,7 +247,8 @@ export async function analyzeProjectHealth(
   };
 
   const totalTasks = tasks.length;
-  const completionRate = totalTasks > 0 ? (completedTasks.length / totalTasks) * 100 : 100;
+  // BUG-09: an empty project is not "100% complete".
+  const completionRate = totalTasks > 0 ? (completedTasks.length / totalTasks) * 100 : 0;
 
   // ── 3. Workload per member – reuse Task 1's computeWorkloadScore ──
 
@@ -286,9 +293,8 @@ export async function analyzeProjectHealth(
       ? memberWorkloads.reduce((s, w) => s + w.workloadScore, 0) / memberWorkloads.length
       : 0;
 
-  const overloadedMembers = memberWorkloads.filter(
-    (w) => w.workloadScore >= WORKLOAD_LEVEL_HIGH_THRESHOLD,
-  );
+  // Same classification as computeWorkloadScore (exact score, BUG-11).
+  const overloadedMembers = memberWorkloads.filter((w) => w.workloadLevel === "High");
 
   const hasImbalance =
     memberWorkloads.length > 1 &&
@@ -327,8 +333,9 @@ export async function analyzeProjectHealth(
   score -= Math.min(10, dueTodayTasks.length * 2);
 
   // Clamp to [0, 100]
-  const healthScore = Math.max(0, Math.min(100, Math.round(score)));
-  const healthStatus = healthStatusFromScore(healthScore);
+  const isEmpty = totalTasks === 0;
+  const healthScore = isEmpty ? 0 : Math.max(0, Math.min(100, Math.round(score)));
+  const healthStatus: HealthStatus = isEmpty ? "NO_STORIES" : healthStatusFromScore(healthScore);
 
   // ── 5. Risk Detection ─────────────────────────────────────────
 
@@ -384,7 +391,14 @@ export async function analyzeProjectHealth(
       type: "OVERLOADED_MEMBER",
       severity: ol.workloadScore > 60 ? "HIGH" : "MEDIUM",
       title: `${ol.memberName} is overloaded`,
-      description: `${ol.memberName} currently has ${ol.activeTasks} active tasks with a workload score of ${ol.workloadScore}. This is significantly above the team average of ${Math.round(avgWorkload)}.`,
+      // BUG-11: compare with the threshold; mention the team average only
+      // when there is a team to compare with and the member is above it.
+      description:
+        `${ol.memberName} currently has ${ol.activeTasks} active tasks with a workload score of ${ol.workloadScore}, ` +
+        `at or above the overload threshold of ${WORKLOAD_LEVEL_HIGH_THRESHOLD}.` +
+        (memberWorkloads.length > 1 && ol.workloadScore > avgWorkload
+          ? ` The team average is ${Math.round(avgWorkload * 10) / 10}.`
+          : ""),
       affectedTaskNames: (tasksByAssignee.get(
         members.find((m2) => memberName(m2.$id) === ol.memberName)?.$id ?? ""
       ) || []).map((t) => t.name).slice(0, 5),
@@ -405,7 +419,7 @@ export async function analyzeProjectHealth(
       type: "WORKLOAD_IMBALANCE",
       severity,
       title: "Workload is unevenly distributed",
-      description: `${mostLoaded.memberName} owns ${mostLoaded.weightShare}% of the project's active task weight. The team average workload score is ${Math.round(avgWorkload)}, but ${mostLoaded.memberName}'s score is ${mostLoaded.workloadScore}.`,
+      description: `${mostLoaded.memberName} owns ${mostLoaded.weightShare}% of the project's active task weight. The team average workload score is ${Math.round(avgWorkload * 10) / 10}, but ${mostLoaded.memberName}'s score is ${mostLoaded.workloadScore}.`,
       affectedTaskNames: [],
       affectedMemberNames: [mostLoaded.memberName],
       metric: mostLoaded.weightShare,
@@ -414,7 +428,7 @@ export async function analyzeProjectHealth(
   }
 
   // 5e. High-priority backlog
-  const highPriorityInBacklog = backlogTasks.filter(
+  const highPriorityInBacklog = notStartedTasks.filter(
     (t) => (t.weight ?? 1) >= HIGH_WEIGHT_THRESHOLD,
   );
   if (highPriorityInBacklog.length >= 2) {
@@ -524,13 +538,14 @@ export async function analyzeProjectHealth(
 
   return {
     projectName: projectDoc.name,
+    isEmpty,
     healthScore,
     healthStatus,
     completionRate: Math.round(completionRate * 10) / 10,
     totalTasks,
     completedTasks: completedTasks.length,
     activeTasks: activeTasks.length,
-    backlogTasks: backlogTasks.length,
+    backlogTasks: backlogColumnTasks.length,
     overdueTaskCount: overdueTasks.length,
     dueTodayTaskCount: dueTodayTasks.length,
     dueSoonTaskCount: dueSoonTasks.length,

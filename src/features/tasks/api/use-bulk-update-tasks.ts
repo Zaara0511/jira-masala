@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.tasks["bulk-update"]["$post"], 200>;
 type RequestType = InferRequestType<typeof client.api.tasks["bulk-update"]["$post"]>;
@@ -27,7 +28,7 @@ export const useBulkUpdateTasks = () => {
     onSuccess: () => {
       toast.success("Stories updated");
 
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      invalidateTaskData(queryClient);
     },
     onError: () => {
       toast.error("Failed to update stories");

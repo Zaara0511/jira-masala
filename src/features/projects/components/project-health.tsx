@@ -22,6 +22,7 @@ import {
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, snakeCaseToTitleCase } from "@/lib/utils";
+import { dueDateToLocalDate } from "@/lib/dates";
 
 import { useGetProjectHealth } from "../api/use-get-project-health";
 
@@ -122,6 +123,25 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
     );
   }
 
+  // BUG-09: an empty project has nothing to score.
+  if (health.isEmpty) {
+    return (
+      <Card className="shadow-none">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Project Health</CardTitle>
+          <CardDescription>
+            Deterministic analysis of progress, deadlines and workload.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No stories yet. Health, risks and workload appear once this project has stories.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
   const workloadData = health.memberWorkloads
     .slice()
     .sort((a, b) => b.workloadScore - a.workloadScore)
@@ -202,14 +222,11 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
               health.highPriorityPendingCount > 0 ? "text-amber-600" : undefined
             }
           />
-          <HealthMetric
-            label="In progress"
-            value={health.activeTasks}
-          />
-          <HealthMetric
-            label="Backlog"
-            value={health.backlogTasks}
-          />
+          {/* BUG-10: one card per Kanban column, so the numbers match the board. */}
+          <HealthMetric label="Backlog" value={health.statusDistribution.backlog} />
+          <HealthMetric label="To do" value={health.statusDistribution.todo} />
+          <HealthMetric label="In progress" value={health.statusDistribution.inProgress} />
+          <HealthMetric label="In review" value={health.statusDistribution.inReview} />
           <HealthMetric
             label="Overloaded members"
             value={health.overloadedMemberCount}
@@ -299,9 +316,9 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   <span className="text-xs text-muted-foreground">
                     Weight {task.weight}
                   </span>
-                  {task.dueDate && (
+                  {dueDateToLocalDate(task.dueDate) && (
                     <span className="text-xs text-muted-foreground">
-                      {format(new Date(task.dueDate), "MMM d, yyyy")}
+                      {format(dueDateToLocalDate(task.dueDate)!, "MMM d, yyyy")}
                     </span>
                   )}
                   <Badge variant="secondary" className="text-[11px]">
@@ -326,7 +343,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   Workload distribution
                 </h3>
                 <span className="text-[11px] text-muted-foreground">
-                  Red line = overloaded threshold ({OVERLOADED_THRESHOLD})
+                  Dashed red line = overloaded threshold ({OVERLOADED_THRESHOLD})
                 </span>
               </div>
               <ChartContainer
@@ -336,10 +353,19 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                 <BarChart
                   data={workloadData}
                   layout="vertical"
-                  margin={{ top: 4, right: 16, bottom: 4, left: 4 }}
+                  margin={{ top: 4, right: 24, bottom: 20, left: 4 }}
                 >
                   <CartesianGrid horizontal={false} />
-                  <XAxis type="number" hide />
+                  {/* BUG-26: a visible score axis whose range always includes
+                      the threshold, so the reference line is drawn. */}
+                  <XAxis
+                    type="number"
+                    domain={[0, (dataMax: number) => Math.max(Math.ceil(dataMax * 1.1), OVERLOADED_THRESHOLD + 5)]}
+                    allowDecimals={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11 }}
+                    label={{ value: "Workload score", position: "insideBottom", offset: -12, fontSize: 11 }}
+                  />
                   <YAxis
                     type="category"
                     dataKey="name"
@@ -352,6 +378,8 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                     x={OVERLOADED_THRESHOLD}
                     stroke="#ef4444"
                     strokeDasharray="4 4"
+                    ifOverflow="extendDomain"
+                    label={{ value: String(OVERLOADED_THRESHOLD), position: "top", fontSize: 10, fill: "#ef4444" }}
                   />
                   <Bar
                     dataKey="score"

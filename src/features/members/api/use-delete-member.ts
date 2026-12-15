@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.members[":memberId"]["$delete"], 200>;
 type RequestType = InferRequestType<typeof client.api.members[":memberId"]["$delete"]>;
@@ -27,6 +28,7 @@ export const useDeleteMember = () => {
     onSuccess: () => {
       toast.success("Member deleted");
       queryClient.invalidateQueries({ queryKey: ["members"] });
+      invalidateTaskData(queryClient);
     },
     onError: () => {
       toast.error("Failed to delete member");

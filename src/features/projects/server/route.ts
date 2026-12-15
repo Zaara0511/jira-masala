@@ -4,10 +4,10 @@ import { ID, Query, type Databases } from "node-appwrite";
 import { zValidator } from "@hono/zod-validator";
 import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
-import { endOfMonth, startOfMonth, subMonths } from "date-fns";
 
-import { TaskStatus } from "@/features/tasks/types";
-import { getMember } from "@/features/members/utils";
+import type { Task } from "@/features/tasks/types";
+import { computeTaskAnalytics } from "@/lib/analytics";
+import { getRequestTimeZone } from "@/lib/server/timezone";
 import { analyzeProjectHealth } from "@/features/ai/server/project-health";
 
 import { DATABASE_ID, PROJECTS_ID, TASKS_ID } from "@/config";
@@ -198,171 +198,16 @@ const app = new Hono()
       const user = c.get("user");
       const { projectId } = c.req.param();
 
-      const project = await databases.getDocument<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId
-      );
+      const { project, member } = await loadProjectForUser(databases, projectId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId: project.workspaceId,
-        userId: user.$id,
-      });
-
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const now = new Date();
-      const thisMonthStart = startOfMonth(now);
-      const thisMonthEnd = endOfMonth(now);
-      const lastMonthStart = startOfMonth(subMonths(now, 1));
-      const lastMonthEnd = endOfMonth(subMonths(now, 1));
-
-      const thisMonthTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const taskCount = thisMonthTasks.total;
-      const taskDifference = taskCount - lastMonthTasks.total;
-
-      const thisMonthAssignedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.equal("assigneeId", member.$id),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthAssignedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.equal("assigneeId", member.$id),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const assignedTaskCount = thisMonthAssignedTasks.total;
-      const assignedTaskDifference =
-        assignedTaskCount - lastMonthAssignedTasks.total;
-
-      const thisMonthIncompleteTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthIncompleteTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const incompleteTaskCount = thisMonthIncompleteTasks.total;
-      const incompleteTaskDifference =
-        incompleteTaskCount - lastMonthIncompleteTasks.total;
-
-      const thisMonthCompletedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.equal("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthCompletedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.equal("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const completedTaskCount = thisMonthCompletedTasks.total;
-      const completedTaskDifference =
-        completedTaskCount - lastMonthCompletedTasks.total;
-
-      const thisMonthOverdueTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.lessThan("dueDate", now.toISOString()),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthOverdueTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("projectId", projectId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.lessThan("dueDate", now.toISOString()),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const overdueTaskCount = thisMonthOverdueTasks.total;
-      const overdueTaskDifference =
-        overdueTaskCount - lastMonthOverdueTasks.total;
+      // BUG-07: all-time counts (the cards are labelled "Total …").
+      const tasks = await listAllDocuments<Task>(databases, TASKS_ID, [
+        Query.equal("projectId", projectId),
+        Query.equal("workspaceId", project.workspaceId),
+      ]);
 
       return c.json({
-        data: {
-          taskCount,
-          taskDifference,
-          assignedTaskCount,
-          assignedTaskDifference,
-          completedTaskCount,
-          completedTaskDifference,
-          incompleteTaskCount,
-          incompleteTaskDifference,
-          overdueTaskCount,
-          overdueTaskDifference,
-        },
+        data: computeTaskAnalytics(tasks, member.$id, { timeZone: getRequestTimeZone(c) }),
       });
     }
   )
@@ -376,47 +221,20 @@ const app = new Hono()
       const { projectId } = c.req.param();
       const { workspaceId } = c.req.valid("query");
 
-      // 1–2. Authenticate (sessionMiddleware) + verify workspace membership.
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
+      await requireMember(databases, workspaceId, user.$id);
+
+      // The project must belong to the requested workspace, so a projectId
+      // alone can never cross workspace boundaries.
+      const project = await getDocumentOrNull<Project>(databases, PROJECTS_ID, projectId);
+      if (!project || project.workspaceId !== workspaceId) {
+        throw notFound("Project not found");
+      }
+
+      const health = await analyzeProjectHealth(databases, workspaceId, projectId, {
+        timeZone: getRequestTimeZone(c),
       });
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      // 3–4. Fetch the project and verify it belongs to the requested
-      // workspace, so a projectId alone can never cross workspace boundaries.
-      let project: Project;
-      try {
-        project = await databases.getDocument<Project>(
-          DATABASE_ID,
-          PROJECTS_ID,
-          projectId,
-        );
-      } catch {
-        return c.json({ error: "Project not found" }, 404);
-      }
-
-      if (project.workspaceId !== workspaceId) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      try {
-        // 5. Run the deterministic health engine (no business logic here).
-        const health = await analyzeProjectHealth(
-          databases,
-          workspaceId,
-          projectId,
-        );
-
-        return c.json({ data: health });
-      } catch (error) {
-        console.error("Failed to analyze project health:", error);
-        return c.json({ error: "Failed to analyze project health" }, 500);
-      }
+      return c.json({ data: health });
     }
   )
 

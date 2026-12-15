@@ -93,10 +93,13 @@ export interface WorkloadScore {
  *
  *   workloadScore = baseWeight + overduePenalty + deadlinePressure + taskCountFactor
  *
- * Thresholds (workload levels):
+ * Thresholds (workload levels), applied to the exact (unrounded) score:
  *   Low    : score <  15
  *   Medium : score >= 15 and < 35
  *   High   : score >= 35   (an "overloaded" member for Project Health)
+ *
+ * The returned workloadScore is rounded to one decimal place for display.
+ * The formula is documented in docs/WORKLOAD_SCORING.md (POT-01).
  *
  * Deadline model (single deadline concept for the whole app):
  *   overdue            = due date before "today"
@@ -142,14 +145,15 @@ export function computeWorkloadScore(
   const deadlinePressure = upcomingDeadlineTasks * 2;
   const taskCountFactor = activeTasks.length * 0.5;
 
-  const workloadScore = Math.round(
-    activeWeight + overduePenalty + deadlinePressure + taskCountFactor
-  );
+  // BUG-11: classify on the exact score. Rounding first turned 34.5 into 35
+  // and flagged a member as overloaded who is below the threshold.
+  const rawScore = activeWeight + overduePenalty + deadlinePressure + taskCountFactor;
+  const workloadScore = Math.round(rawScore * 10) / 10;
 
   let workloadLevel: "Low" | "Medium" | "High";
-  if (workloadScore < WORKLOAD_LEVEL_MEDIUM_THRESHOLD) {
+  if (rawScore < WORKLOAD_LEVEL_MEDIUM_THRESHOLD) {
     workloadLevel = "Low";
-  } else if (workloadScore < WORKLOAD_LEVEL_HIGH_THRESHOLD) {
+  } else if (rawScore < WORKLOAD_LEVEL_HIGH_THRESHOLD) {
     workloadLevel = "Medium";
   } else {
     workloadLevel = "High";

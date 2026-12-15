@@ -42,7 +42,7 @@ interface CreateTaskFormProps {
   defaultProjectId?: string | null;
 };
 
-import { Sparkles, X } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -196,11 +196,7 @@ Only propose the story so the form can be auto-filled.`,
               Turn an idea into a clear, actionable story.
             </p>
           </div>
-          {onCancel && (
-            <Button variant="ghost" size="icon" onClick={onCancel} className="text-muted-foreground hover:text-foreground">
-              <X className="w-5 h-5" />
-            </Button>
-          )}
+          {/* BUG-24: the dialog already has a close (×) button. */}
         </div>
       </CardHeader>
 
