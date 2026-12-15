@@ -27,6 +27,9 @@ export const conflict = (message = "Conflict") => new ApiError(409, message);
 export const isAppwriteNotFound = (error: unknown) =>
   error instanceof AppwriteException && error.code === 404;
 
+export const isAppwriteConflict = (error: unknown) =>
+  error instanceof AppwriteException && error.code === 409;
+
 /**
  * Global error handler for the Hono API.
  *

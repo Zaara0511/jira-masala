@@ -1,10 +1,35 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { streamText, convertToModelMessages, createUIMessageStreamResponse, toUIMessageStream } from "ai";
+import { streamText, convertToModelMessages, createUIMessageStreamResponse, toUIMessageStream, type UIMessageChunk } from "ai";
 import { getAIProvider } from "./provider";
 import { getAITools } from "./tools";
 import { sessionMiddleware } from "@/lib/session-middleware";
+import { PROJECTS_ID, TASKS_ID } from "@/config";
+import { todayKey } from "@/lib/dates";
+import { requireMember } from "@/lib/server/access";
+import { getDocumentOrNull } from "@/lib/server/documents";
+import { badRequest } from "@/lib/server/errors";
+import { getRequestTimeZone } from "@/lib/server/timezone";
+import type { Project } from "@/features/projects/types";
+import type { Task } from "@/features/tasks/types";
+
+/** Messages older than this are not sent to the model (latency and cost). */
+const MAX_HISTORY_MESSAGES = 20;
+/**
+ * BUG-14: fail with a clear error instead of spinning forever. Overridable
+ * through the environment (the tests use a short first-chunk timeout).
+ */
+const aiTimeout = () => ({
+  totalMs: Number(process.env.AI_TOTAL_TIMEOUT_MS ?? 90_000),
+  stepMs: Number(process.env.AI_STEP_TIMEOUT_MS ?? 45_000),
+  firstChunkMs: Number(process.env.AI_FIRST_CHUNK_TIMEOUT_MS ?? 30_000),
+});
+
+const hasText = (message: unknown) => {
+  const parts = (message as { parts?: Array<{ type?: string; text?: string }> })?.parts;
+  return Array.isArray(parts) && parts.some((p) => p.type === "text" && !!p.text?.trim());
+};
 
 const app = new Hono()
   .post(
@@ -13,21 +38,47 @@ const app = new Hono()
     zValidator(
       "json",
       z.object({
-        messages: z.array(z.any()),
-        workspaceId: z.string().optional(),
+        messages: z.array(z.any()).min(1, "At least one message is required"),
+        workspaceId: z.string().min(1, "workspaceId is required"),
         projectId: z.string().optional(),
         taskId: z.string().optional(),
+        timeZone: z.string().optional(),
       })
     ),
     async (c) => {
-      const { messages, workspaceId, projectId, taskId } =
-        c.req.valid("json");
+      const body = c.req.valid("json");
+      const { messages, workspaceId } = body;
 
       const databases = c.get("databases");
       const user = c.get("user");
 
+      // POT-08: reject an empty prompt with 400 instead of a 200 stream
+      // that ends in "An error occurred".
+      const last = messages[messages.length - 1];
+      if ((last as { role?: string })?.role === "user" && !hasText(last)) {
+        throw badRequest("Message must not be empty");
+      }
+
+      // POT-08: check membership before spending tokens on a model call.
+      await requireMember(databases, workspaceId, user.$id);
+
+      // Only pass context IDs that really belong to this workspace.
+      let projectId: string | undefined;
+      if (body.projectId) {
+        const project = await getDocumentOrNull<Project>(databases, PROJECTS_ID, body.projectId);
+        projectId = project?.workspaceId === workspaceId ? project.$id : undefined;
+      }
+      let taskId: string | undefined;
+      if (body.taskId) {
+        const task = await getDocumentOrNull<Task>(databases, TASKS_ID, body.taskId);
+        taskId = task?.workspaceId === workspaceId ? task.$id : undefined;
+      }
+
+      const timeZone = getRequestTimeZone(c, body.timeZone);
+      const today = todayKey(timeZone);
+
       const provider = getAIProvider();
-      const tools = getAITools(databases, user);
+      const tools = getAITools(databases, user, timeZone);
 
       const systemPrompt = `You are the Jira-Masala Assistant. You are a helpful, production-quality project management AI.
 You have access to the user's workspace via tools.
@@ -35,9 +86,16 @@ Do not guess or hallucinate project or task data. If a question is about the use
 For high-impact actions like creating a story, use the proposeStory tool to show the user a preview.
 
 Current Context:
-Workspace ID: ${workspaceId || "Unknown"}
+Workspace ID: ${workspaceId}
 Project ID: ${projectId || "Unknown"}
 Task ID: ${taskId || "Unknown"}
+Current user: ${user.name || user.email}
+Today's date: ${today} (timezone ${timeZone})
+
+Dates:
+- Due dates are calendar days in YYYY-MM-DD format. Tool results already use this format; repeat them exactly and never shift them by a day.
+- Resolve relative dates ("next Friday", "December 25") against today's date above.
+- When proposing a story, carry over every field the user asked for: due date, status, assignee (use getMembers; "me" is the member with isCurrentUser=true), project and weight.
 
 Context rules:
 - If the user says "this project", use the current projectId when it is available.
@@ -123,63 +181,65 @@ STEP 5: Call proposeStoryPlan with the complete plan. This renders a review UI f
 For simple single-task proposals without decomposition or assignment, you may still use proposeStory.
 IMPORTANT: NEVER show internal database IDs in responses. Use human-readable names only.`;
 
+      const modelMessages = await convertToModelMessages(
+        messages.slice(-MAX_HISTORY_MESSAGES),
+        { tools },
+      );
 
+      const result = await streamText({
+        model: provider,
+        messages: modelMessages,
+        system: systemPrompt,
+        tools,
+        // Allow the model to continue after a tool call
+        // and generate the final natural-language response.
+        stopWhen: ({ steps }) => steps.length >= 8,
+        maxRetries: 1,
+        timeout: aiTimeout(),
+        // Stop generating (and billing) when the user cancels or leaves.
+        abortSignal: c.req.raw.signal,
+        onError: ({ error }) => {
+          console.error("[AI] chat error:", error instanceof Error ? error.message : String(error));
+        },
+      });
 
-      try {
-        const modelMessages = await convertToModelMessages(messages, {
+      const uiStream = toUIMessageStream({
+          stream: result.stream,
           tools,
-        });
-
-        const result = await streamText({
-          model: provider,
-          messages: modelMessages,
-          system: systemPrompt,
-          tools,
-
-          // Allow the model to continue after a tool call
-          // and generate the final natural-language response.
-          stopWhen: ({ steps }) => steps.length >= 8,
-          onStepFinish: (event) => {
-            console.log(`[AI] Step finished. Tools called: ${event.toolCalls.map(c => c.toolName).join(', ')}`);
-          },
+          sendReasoning: false,
           onError: (error) => {
-            console.error("❌ AI CHAT ERROR:", error);
-            console.error("❌ AI CHAT ERROR MESSAGE:", error instanceof Error ? error.message : String(error));
-            console.error("❌ AI CHAT ERROR STACK:", error instanceof Error ? error.stack : undefined);
+            const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+            if (msg.includes("429") || msg.includes("resource_exhausted") || msg.includes("quota") || msg.includes("rate limit")) {
+              const retryMatch = msg.match(/retrydelay['":\s]+(\d+)s/);
+              return retryMatch ? `429_QUOTA_EXCEEDED_RETRY_${retryMatch[1]}` : "429_QUOTA_EXCEEDED";
+            }
+            if (msg.includes("503") || msg.includes("overloaded") || msg.includes("service unavailable") || msg.includes("busy")) {
+              return "503_SERVICE_BUSY";
+            }
+            if (msg.includes("timeout") || msg.includes("timed out") || msg.includes("aborted")) {
+              return "AI_TIMEOUT";
+            }
+            return "An error occurred.";
           },
-          onFinish: (event) => {
-            console.log("[AI] Stream finished. Finish reason:", event.finishReason);
-          }
         });
 
-        return createUIMessageStreamResponse({
-          stream: toUIMessageStream({
-            stream: result.stream,
-            tools,
-            onError: (error) => {
-              if (error instanceof Error) {
-                const msg = error.message.toLowerCase();
-                if (msg.includes("429") || msg.includes("resource_exhausted") || msg.includes("quota") || msg.includes("rate limit")) {
-                  const retryMatch = msg.match(/retrydelay['":\s]+(\d+)s/);
-                  if (retryMatch) {
-                    return `429_QUOTA_EXCEEDED_RETRY_${retryMatch[1]}`;
-                  }
-                  return "429_QUOTA_EXCEEDED";
-                }
-                if (msg.includes("503") || msg.includes("overloaded") || msg.includes("service unavailable") || msg.includes("busy")) {
-                  return "503_SERVICE_BUSY";
-                }
-              }
-              return "An error occurred.";
-            }
-          }),
-        });
-      } catch (error) {
-        console.error("❌ AI CHAT ERROR:", error);
-        console.error("❌ AI CHAT ERROR MESSAGE:", error instanceof Error ? error.message : String(error));
-        console.error("❌ AI CHAT ERROR STACK:", error instanceof Error ? error.stack : undefined);
-        throw error;
-      }
+      // A timeout surfaces as an "abort" chunk, which the client would treat
+      // as a normal (empty) finish. Turn it into an explicit error so the user
+      // sees "took too long" and a retry button (BUG-14). A user-initiated
+      // stop stays an abort.
+      const timeoutsAsErrors = new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform(chunk, controller) {
+          if (chunk.type === "abort" && /timeout/i.test(String((chunk as { reason?: unknown }).reason ?? ""))) {
+            controller.enqueue({ type: "error", errorText: "AI_TIMEOUT" });
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      });
+
+      return createUIMessageStreamResponse({
+        stream: uiStream.pipeThrough(timeoutsAsErrors),
+      });
     }
   );
 

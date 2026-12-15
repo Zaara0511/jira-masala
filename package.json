@@ -11,8 +11,9 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:api": "vitest run tests/api",
-    "test:e2e": "playwright test",
-    "cleanup:orphans": "tsx scripts/cleanup-orphans.ts"
+    "test:e2e": "npm run build:e2e && playwright test",
+    "cleanup:orphans": "tsx scripts/cleanup-orphans.ts",
+    "build:e2e": "scripts/e2e-env.sh next build"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.88",

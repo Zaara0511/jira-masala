@@ -1,8 +1,18 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 
+import { createMockModel } from "./mock-provider";
+
 export const getAIProvider = () => {
   const provider = process.env.AI_PROVIDER || "openai";
+
+  // Scripted model for automated tests; needs an explicit second opt-in.
+  if (provider === "mock") {
+    if (process.env.ALLOW_MOCK_AI !== "1") {
+      throw new Error("AI_PROVIDER=mock requires ALLOW_MOCK_AI=1 (test environments only)");
+    }
+    return createMockModel();
+  }
 
   if (provider === "gemini") {
     const google = createGoogleGenerativeAI({

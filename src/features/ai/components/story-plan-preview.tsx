@@ -26,6 +26,9 @@ import { useCreateTask } from "@/features/tasks/api/use-create-task";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { TaskStatus } from "@/features/tasks/types";
 import { toast } from "sonner";
+import { localDateToKey, toDateKey } from "@/lib/dates";
+
+import { getProposal, markCreated, requestIdFor } from "../lib/proposal-store";
 
 // ─── Types ───────────────────────────────────────────────
 
@@ -69,6 +72,14 @@ export interface StoryPlanProposal {
 
 // ─── Helpers ─────────────────────────────────────────────
 
+/** "Dec 25, 2026" for a calendar day, the same in every timezone (BUG-15). */
+const dueLabel = (value: string) => {
+  const key = toDateKey(value);
+  if (!key) return "Not set";
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+};
+
 const weightLabel = (w?: number): string => {
   if (!w) return "";
   if (w <= 2) return "Low";
@@ -94,16 +105,22 @@ const workloadBadgeColor = (level: string) => {
 
 interface Props {
   proposal: StoryPlanProposal;
+  /** The AI tool call ID: identifies this plan across re-renders. */
+  proposalId: string;
   onRegenerate?: () => void;
 }
 
-export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
+/** A plan date ("2026-12-25" or ISO) as a date key, or today if missing. */
+const planDueKey = (value: string) => toDateKey(value) ?? localDateToKey(new Date());
+
+export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) => {
   const workspaceId = useWorkspaceId();
   const { mutate: createTask, isPending } = useCreateTask();
   const [isCreating, setIsCreating] = useState(false);
-  const [createdCount, setCreatedCount] = useState(0);
+  const [createdCount, setCreatedCount] = useState(() => getProposal(proposalId).createdTaskIds.length);
   const [totalToCreate, setTotalToCreate] = useState(0);
-  const [isDone, setIsDone] = useState(false);
+  // BUG-05: survives closing and reopening the assistant panel.
+  const [isDone, setIsDone] = useState(() => getProposal(proposalId).done);
   const [showSubtasks, setShowSubtasks] = useState(true);
   const [showWorkload, setShowWorkload] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +133,15 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
     setIsCreating(true);
     const total = 1 + subtasks.length; // parent story + subtasks
     setTotalToCreate(total);
-    setCreatedCount(0);
+
+    // Resume after a partial failure: items already created are skipped, and
+    // every item carries its own idempotency key, so nothing is duplicated.
+    const alreadyCreated = getProposal(proposalId).createdTaskIds.length;
+    setCreatedCount(alreadyCreated);
+    if (alreadyCreated > 0) {
+      createSubtasksSequentially(alreadyCreated - 1);
+      return;
+    }
 
     // Create parent story first
     createTask(
@@ -132,8 +157,9 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
           projectId: story.projectId,
           workspaceId,
           status: TaskStatus.BACKLOG,
-          dueDate: new Date(story.dueDate),
+          dueDate: planDueKey(story.dueDate),
           weight: story.priority,
+          requestId: requestIdFor(proposalId, 0),
           assigneeId:
             story.suggestedAssigneeId ||
             workloadSummary.find((member) => member.proposedNewTasks > 0)?.memberId ||
@@ -142,7 +168,8 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: ({ data }) => {
+          markCreated(proposalId, data.$id, subtasks.length === 0);
           setCreatedCount(1);
           // Now create all subtasks sequentially
           createSubtasksSequentially(0);
@@ -159,6 +186,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
 
   const createSubtasksSequentially = (index: number) => {
     if (index >= subtasks.length) {
+      markCreated(proposalId, getProposal(proposalId).createdTaskIds[0], true);
       setIsDone(true);
       setIsCreating(false);
       toast.success(
@@ -176,8 +204,9 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
           projectId: story.projectId,
           workspaceId,
           status: TaskStatus.BACKLOG,
-          dueDate: new Date(subtask.dueDate),
+          dueDate: planDueKey(subtask.dueDate),
           weight: subtask.priority,
+          requestId: requestIdFor(proposalId, index + 1),
           assigneeId:
             subtask.suggestedAssigneeId ||
             workloadSummary.find((member) => member.proposedNewTasks > 0)?.memberId ||
@@ -186,7 +215,8 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: ({ data }) => {
+          markCreated(proposalId, data.$id, false);
           setCreatedCount((prev) => prev + 1);
           createSubtasksSequentially(index + 1);
         },
@@ -247,7 +277,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
               {story.projectName}
             </Badge>
             {story.dueDate && (
-              <span>Due: {new Date(story.dueDate).toLocaleDateString()}</span>
+              <span>Due: {dueLabel(story.dueDate)}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 text-[11px]">
@@ -306,7 +336,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
                     <div className="flex items-center gap-2 shrink-0">
                       {subtask.dueDate && (
                         <span className="text-[10px] text-muted-foreground">
-                          Due: {new Date(subtask.dueDate).toLocaleDateString()}
+                          Due: {dueLabel(subtask.dueDate)}
                         </span>
                       )}
                       {subtask.priority && (

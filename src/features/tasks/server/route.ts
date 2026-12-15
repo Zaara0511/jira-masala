@@ -24,7 +24,8 @@ import {
   getUserSummaries,
   listAllDocuments,
 } from "@/lib/server/documents";
-import { badRequest, notFound } from "@/lib/server/errors";
+import { badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
+import { toDateKey } from "@/lib/dates";
 import { deleteTaskCascade } from "@/lib/server/cascade";
 import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
@@ -150,7 +151,6 @@ const app = new Hono()
       if (projectId) query.push(Query.equal("projectId", projectId));
       if (status) query.push(Query.equal("status", status));
       if (assigneeId) query.push(Query.equal("assigneeId", assigneeId));
-      if (dueDate) query.push(Query.equal("dueDate", dueDate));
       if (search) query.push(Query.search("name", search));
 
       const hasWeightFilter = !!weight && weight !== "all";
@@ -184,6 +184,13 @@ const app = new Hono()
         }
       }
 
+      // Due-date filter compares calendar days, so it matches legacy
+      // local-midnight values as well as canonical ones (POT-02).
+      if (dueDate) {
+        const wanted = toDateKey(dueDate);
+        tasks = wanted ? tasks.filter((task) => toDateKey(task.dueDate) === wanted) : [];
+      }
+
       const populatedTasks = await populateTasks(databases, tasks);
 
       return c.json({
@@ -210,10 +217,21 @@ const app = new Hono()
         assigneeId,
         description,
         weight,
+        requestId,
       } = c.req.valid("json");
 
       await requireMember(databases, workspaceId, user.$id);
       await requireWorkspace(databases, workspaceId);
+
+      // BUG-05: replaying the same request returns the story created the
+      // first time instead of creating a duplicate.
+      if (requestId) {
+        const existing = await getDocumentOrNull<Task>(databases, TASKS_ID, requestId);
+        if (existing) {
+          if (existing.workspaceId !== workspaceId) throw conflict("Request ID already used");
+          return c.json({ data: existing });
+        }
+      }
       // BUG-01: references must belong to the same workspace.
       await requireProjectInWorkspace(databases, projectId, workspaceId);
       const assigneeMember = await requireMemberInWorkspace(databases, assigneeId, workspaceId);
@@ -247,14 +265,28 @@ const app = new Hono()
       if (description) documentPayload.description = description;
       if (weight !== undefined && weight !== null) documentPayload.weight = weight;
 
+      const documentId = requestId ?? ID.unique();
+      const create = () =>
+        databases.createDocument<Task>(DATABASE_ID, TASKS_ID, documentId, documentPayload);
+
       let task: Task;
       try {
-        task = await databases.createDocument<Task>(DATABASE_ID, TASKS_ID, ID.unique(), documentPayload);
+        try {
+          task = await create();
+        } catch (error: unknown) {
+          if (documentPayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
+          console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
+          delete documentPayload.weight;
+          task = await create();
+        }
       } catch (error: unknown) {
-        if (documentPayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
-        console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
-        delete documentPayload.weight;
-        task = await databases.createDocument<Task>(DATABASE_ID, TASKS_ID, ID.unique(), documentPayload);
+        // Two identical requests raced: the document ID is unique, so the
+        // loser gets a 409 from Appwrite and returns the winner's story.
+        if (requestId && isAppwriteConflict(error)) {
+          const existing = await getDocumentOrNull<Task>(databases, TASKS_ID, requestId);
+          if (existing && existing.workspaceId === workspaceId) return c.json({ data: existing });
+        }
+        throw error;
       }
 
       await createActivity({
@@ -309,10 +341,20 @@ const app = new Hono()
         assigneeId,
         weight,
         workspaceId,
+        expectedUpdatedAt,
       } = c.req.valid("json");
       const { taskId } = c.req.param();
 
       const { task: existingTask } = await loadTaskForUser(databases, taskId, user.$id);
+
+      // POT-04: optimistic concurrency. Appwrite has no compare-and-set, so
+      // this narrows (but cannot fully close) the lost-update window.
+      if (
+        expectedUpdatedAt &&
+        Date.parse(expectedUpdatedAt) !== Date.parse(existingTask.$updatedAt)
+      ) {
+        throw conflict("This story was changed by someone else. Reload to see the latest version.");
+      }
 
       if (workspaceId !== undefined && workspaceId !== existingTask.workspaceId) {
         throw badRequest("A story cannot be moved to another workspace");

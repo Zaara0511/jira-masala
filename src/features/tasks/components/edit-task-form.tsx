@@ -1,6 +1,5 @@
 "use client";
 
-import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -30,7 +29,8 @@ import {
 } from "@/components/ui/select";
 
 import { Task, TaskStatus } from "../types";
-import { createTaskSchema } from "../schemas";
+import { taskFormSchema, type TaskFormValues } from "../schemas";
+import { dueDateToLocalDate, localDateToKey } from "@/lib/dates";
 import { useUpdateTask } from "../api/use-update-task";
 
 interface EditTaskFormProps {
@@ -43,16 +43,28 @@ interface EditTaskFormProps {
 export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialValues }: EditTaskFormProps) => {
   const { mutate, isPending } = useUpdateTask();
 
-  const form = useForm<z.infer<typeof createTaskSchema>>({
-    resolver: zodResolver(createTaskSchema.omit({ workspaceId: true, description: true, })),
+  const form = useForm<TaskFormValues>({
+    resolver: zodResolver(taskFormSchema.omit({ description: true })),
     defaultValues: {
-      ...initialValues,
-      dueDate: initialValues.dueDate ? new Date(initialValues.dueDate) : undefined,
+      name: initialValues.name,
+      status: initialValues.status,
+      projectId: initialValues.projectId,
+      assigneeId: initialValues.assigneeId,
+      weight: initialValues.weight,
+      dueDate: dueDateToLocalDate(initialValues.dueDate) ?? undefined,
     },
   });
 
-  const onSubmit = (values: z.infer<typeof createTaskSchema>) => {
-    mutate({ json: values, param: { taskId: initialValues.$id } }, {
+  const onSubmit = (values: TaskFormValues) => {
+    mutate({
+      json: {
+        ...values,
+        dueDate: localDateToKey(values.dueDate),
+        // POT-04: reject the save if someone else changed the story meanwhile.
+        expectedUpdatedAt: initialValues.$updatedAt,
+      },
+      param: { taskId: initialValues.$id },
+    }, {
       onSuccess: () => {
         form.reset();
         onCancel?.();

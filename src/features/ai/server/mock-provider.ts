@@ -1,0 +1,169 @@
+import "server-only";
+
+import type {
+  LanguageModelV4,
+  LanguageModelV4CallOptions,
+  LanguageModelV4StreamPart,
+} from "@ai-sdk/provider";
+
+/**
+ * A deterministic, scripted language model for automated tests ONLY.
+ *
+ * Enabled when AI_PROVIDER=mock *and* ALLOW_MOCK_AI=1 are both set (see
+ * provider.ts); it can never be selected by accident in production. It runs
+ * the app's real tools (getProjects → getMembers → proposeStory) so tests
+ * exercise the real server pipeline without calling OpenAI or Gemini.
+ *
+ * Script:
+ *   "create a story named "X" in project "P" due YYYY-MM-DD status S weight N assigned to me"
+ *       → getProjects, getMembers, then proposeStory with those fields
+ *   "what is assigned to me"  → getMyTasks, then a list with the due dates
+ *   "slow"                    → waits MOCK_AI_SLOW_MS (default 120 s)
+ *   anything else             → a short text reply
+ */
+
+type PromptMessage = LanguageModelV4CallOptions["prompt"][number];
+
+export interface MockCall {
+  system: string;
+  lastUserText: string;
+}
+
+/** The most recent calls, for assertions in tests. */
+export const mockAiCalls: MockCall[] = [];
+
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 1, text: 1, reasoning: undefined },
+} as unknown as Extract<LanguageModelV4StreamPart, { type: "finish" }>["usage"];
+
+const textOf = (m: PromptMessage | undefined) =>
+  m && Array.isArray(m.content)
+    ? m.content
+        .map((p) => ((p as { type: string }).type === "text" ? (p as { text: string }).text : ""))
+        .join("")
+    : typeof m?.content === "string"
+      ? m.content
+      : "";
+
+let counter = 0;
+const callId = () => `call_mock_${Date.now().toString(36)}_${++counter}`;
+
+function stream(parts: LanguageModelV4StreamPart[], signal?: AbortSignal, delayMs = 0) {
+  return new ReadableStream<LanguageModelV4StreamPart>({
+    async start(controller) {
+      if (delayMs > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(resolve, delayMs);
+          signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            reject(signal.reason ?? new Error("aborted"));
+          });
+        }).catch((error) => controller.error(error));
+        if (signal?.aborted) return;
+      }
+      controller.enqueue({ type: "stream-start", warnings: [] });
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    },
+  });
+}
+
+const textReply = (text: string): LanguageModelV4StreamPart[] => [
+  { type: "text-start", id: "t1" },
+  { type: "text-delta", id: "t1", delta: text },
+  { type: "text-end", id: "t1" },
+  { type: "finish", usage, finishReason: { unified: "stop", raw: "stop" } },
+];
+
+const toolCall = (toolName: string, input: unknown): LanguageModelV4StreamPart[] => [
+  { type: "tool-call", toolCallId: callId(), toolName, input: JSON.stringify(input) },
+  { type: "finish", usage, finishReason: { unified: "tool-calls", raw: "tool_calls" } },
+];
+
+function lastToolResult(prompt: LanguageModelV4CallOptions["prompt"]) {
+  const last = prompt[prompt.length - 1];
+  if (last?.role !== "tool") return null;
+  const part = (last.content as Array<{ type: string; toolName: string; output: { type: string; value: unknown } }>).find(
+    (p) => p.type === "tool-result",
+  );
+  return part ? { toolName: part.toolName, value: part.output?.value } : null;
+}
+
+function earlierToolResult(prompt: LanguageModelV4CallOptions["prompt"], toolName: string) {
+  for (const m of prompt) {
+    if (m.role !== "tool") continue;
+    for (const p of m.content as Array<{ type: string; toolName: string; output: { value: unknown } }>) {
+      if (p.type === "tool-result" && p.toolName === toolName) return p.output?.value;
+    }
+  }
+  return null;
+}
+
+export function createMockModel(): LanguageModelV4 {
+  return {
+    specificationVersion: "v4",
+    provider: "mock",
+    modelId: "mock-scripted",
+    supportedUrls: {},
+    async doGenerate() {
+      throw new Error("doGenerate is not used by the app");
+    },
+    async doStream(options: LanguageModelV4CallOptions) {
+      const prompt = options.prompt;
+      const system = prompt.filter((m) => m.role === "system").map((m) => String(m.content)).join("\n");
+      const lastUser = [...prompt].reverse().find((m) => m.role === "user");
+      const userText = textOf(lastUser);
+      mockAiCalls.push({ system, lastUserText: userText });
+      if (mockAiCalls.length > 50) mockAiCalls.shift();
+
+      const workspaceId = system.match(/Workspace ID: (\S+)/)?.[1] ?? "";
+      const lower = userText.toLowerCase();
+      const result = lastToolResult(prompt);
+
+      if (lower.includes("slow")) {
+        const ms = Number(process.env.MOCK_AI_SLOW_MS ?? 120_000);
+        return { stream: stream(textReply("Finally done."), options.abortSignal, ms) };
+      }
+
+      if (lower.includes("create a story")) {
+        if (!result) return { stream: stream(toolCall("getProjects", { workspaceId })) };
+        if (result.toolName === "getProjects") return { stream: stream(toolCall("getMembers", { workspaceId })) };
+        if (result.toolName === "getMembers") {
+          const projects = (earlierToolResult(prompt, "getProjects") ?? []) as Array<{ id: string; name: string }>;
+          const members = (result.value ?? []) as Array<{ id: string; isCurrentUser?: boolean }>;
+          const projectName = userText.match(/project "([^"]+)"/i)?.[1];
+          const project = projects.find((p) => p.name === projectName) ?? projects[0];
+          const me = members.find((m) => m.isCurrentUser);
+          const statusWord = userText.match(/status (\w+)/i)?.[1]?.toUpperCase();
+          return {
+            stream: stream(
+              toolCall("proposeStory", {
+                title: userText.match(/named "([^"]+)"/i)?.[1] ?? "Mock story",
+                description: "Created by the scripted test model.",
+                projectId: project?.id ?? "",
+                projectName: project?.name,
+                dueDate: userText.match(/due (\d{4}-\d{2}-\d{2})/i)?.[1],
+                status: statusWord === "TODO" ? "TODO" : statusWord,
+                assigneeId: /assigned to me/i.test(userText) ? me?.id : undefined,
+                priority: Number(userText.match(/weight (\d+)/i)?.[1] ?? 0) || undefined,
+                acceptanceCriteria: ["It works"],
+                subtasks: [],
+              }),
+            ),
+          };
+        }
+        return { stream: stream(textReply("Here is the proposed story.")) };
+      }
+
+      if (lower.includes("assigned to me")) {
+        if (!result) return { stream: stream(toolCall("getMyTasks", { workspaceId })) };
+        const tasks = (result.value ?? []) as Array<{ name: string; dueDate: string | null }>;
+        const lines = tasks.map((t) => `- ${t.name} — Due Date: ${t.dueDate ?? "none"}`).join("\n");
+        return { stream: stream(textReply(tasks.length ? lines : "You have no assigned stories.")) };
+      }
+
+      return { stream: stream(textReply("Mock reply.")) };
+    },
+  };
+}

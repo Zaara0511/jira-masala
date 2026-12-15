@@ -18,6 +18,8 @@ import {
 } from "@/config";
 import { TaskStatus } from "@/features/tasks/types";
 import { createAdminClient } from "@/lib/appwrite";
+import { diffDateKeys, toDateKey, todayKey, type DateKey } from "@/lib/dates";
+import { listAllDocuments } from "@/lib/server/documents";
 import {
   computeWorkloadScore,
   DUE_SOON_DAYS,
@@ -102,15 +104,10 @@ export interface ProjectHealthResult {
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
-/** Normalise a date to midnight for day-level comparison. */
-function dayStart(d: Date): Date {
-  const r = new Date(d);
-  r.setHours(0, 0, 0, 0);
-  return r;
-}
-
-function diffDays(a: Date, b: Date): number {
-  return Math.ceil((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
+/** Calendar days from `today` to the task's due date (negative = overdue). */
+function daysUntilDue(dueDate: string | undefined, today: DateKey): number | null {
+  const key = toDateKey(dueDate);
+  return key ? diffDateKeys(key, today) : null;
 }
 
 function healthStatusFromScore(score: number): HealthStatus {
@@ -152,33 +149,40 @@ interface RawProject {
 
 // ─── Main Engine ─────────────────────────────────────────────────
 
+export interface AnalyzeOptions {
+  /** The user's IANA timezone; decides what "today" is. Defaults to UTC. */
+  timeZone?: string;
+  /** Reference time, injectable for tests. */
+  now?: Date;
+}
+
 export async function analyzeProjectHealth(
   databases: Databases,
   workspaceId: string,
   projectId: string,
+  options: AnalyzeOptions = {},
 ): Promise<ProjectHealthResult> {
   const HIGH_WEIGHT_THRESHOLD = 4; // weight >= 4 is "high priority"
 
   // ── 1. Fetch data ──────────────────────────────────────────────
 
-  const [projectDoc, tasksResult, membersResult] = await Promise.all([
+  const [projectDoc, taskDocs, memberDocs] = await Promise.all([
     databases.getDocument(
       DATABASE_ID,
       PROJECTS_ID,
       projectId
     ) as unknown as Promise<RawProject>,
-    databases.listDocuments(DATABASE_ID, TASKS_ID, [
+    listAllDocuments(databases, TASKS_ID, [
       Query.equal("projectId", projectId),
-      Query.limit(500),
-    ]),
-    databases.listDocuments(DATABASE_ID, MEMBERS_ID, [
       Query.equal("workspaceId", workspaceId),
-      Query.limit(200),
+    ]),
+    listAllDocuments(databases, MEMBERS_ID, [
+      Query.equal("workspaceId", workspaceId),
     ]),
   ]);
 
-  const tasks = tasksResult.documents as unknown as RawTask[];
-  const members = membersResult.documents as unknown as RawMember[];
+  const tasks = taskDocs as unknown as RawTask[];
+  const members = memberDocs as unknown as RawMember[];
 
   // Resolve member names via admin client
   const { users: usersAdmin } = await createAdminClient();
@@ -198,8 +202,10 @@ export async function analyzeProjectHealth(
 
   // ── 2. Date-aware classification ───────────────────────────────
 
-  const now = new Date();
-  const today = dayStart(now);
+  const now = options.now ?? new Date();
+  const timeZone = options.timeZone ?? "UTC";
+  const today = todayKey(timeZone, now);
+  const due = (t: RawTask) => daysUntilDue(t.dueDate, today);
 
   const completedStatuses: TaskStatus[] = [TaskStatus.DONE];
   const activeStatuses: TaskStatus[] = [TaskStatus.IN_PROGRESS, TaskStatus.IN_REVIEW];
@@ -211,20 +217,15 @@ export async function analyzeProjectHealth(
   const backlogTasks = tasks.filter((t) => backlogStatuses.includes(t.status));
 
   const overdueTasks = incompleteTasks.filter((t) => {
-    if (!t.dueDate) return false;
-    return dayStart(new Date(t.dueDate)) < today;
+    const d = due(t);
+    return d !== null && d < 0;
   });
 
-  const dueTodayTasks = incompleteTasks.filter((t) => {
-    if (!t.dueDate) return false;
-    return dayStart(new Date(t.dueDate)).getTime() === today.getTime();
-  });
+  const dueTodayTasks = incompleteTasks.filter((t) => due(t) === 0);
 
   const dueSoonTasks = incompleteTasks.filter((t) => {
-    if (!t.dueDate) return false;
-    const due = dayStart(new Date(t.dueDate));
-    const diff = diffDays(due, today);
-    return diff > 0 && diff <= DUE_SOON_DAYS;
+    const d = due(t);
+    return d !== null && d > 0 && d <= DUE_SOON_DAYS;
   });
 
   const highPriorityPending = incompleteTasks.filter(
@@ -264,7 +265,7 @@ export async function analyzeProjectHealth(
       weight: t.weight,
     }));
 
-    const wl = computeWorkloadScore(taskInputs, now);
+    const wl = computeWorkloadScore(taskInputs, now, timeZone);
 
     return {
       memberName: memberName(m.$id),
@@ -438,8 +439,8 @@ export async function analyzeProjectHealth(
   const stalledTasks = incompleteTasks.filter((t) => {
     if (!t.$updatedAt) return false;
     if (t.status === TaskStatus.BACKLOG) return false; // backlog is expected to be idle
-    const lastUpdate = new Date(t.$updatedAt);
-    return diffDays(today, dayStart(lastUpdate)) >= STALL_THRESHOLD_DAYS;
+    const lastUpdate = todayKey(timeZone, new Date(t.$updatedAt));
+    return diffDateKeys(today, lastUpdate) >= STALL_THRESHOLD_DAYS;
   });
 
   if (stalledTasks.length > 0) {
@@ -472,26 +473,25 @@ export async function analyzeProjectHealth(
       const reasons: string[] = [];
       let urgency = 1;
 
+      const d = due(t);
+
       // Overdue penalty
-      if (t.dueDate && dayStart(new Date(t.dueDate)) < today) {
-        const daysOverdue = diffDays(today, dayStart(new Date(t.dueDate)));
+      if (d !== null && d < 0) {
+        const daysOverdue = -d;
         urgency += 3 + Math.min(daysOverdue * 0.5, 5);
         reasons.push(`Overdue by ${daysOverdue} day${daysOverdue > 1 ? "s" : ""}`);
       }
 
       // Due today
-      if (t.dueDate && dayStart(new Date(t.dueDate)).getTime() === today.getTime()) {
+      if (d === 0) {
         urgency += 2.5;
         reasons.push("Due today");
       }
 
       // Due soon
-      if (t.dueDate) {
-        const d = diffDays(dayStart(new Date(t.dueDate)), today);
-        if (d > 0 && d <= DUE_SOON_DAYS) {
-          urgency += 1.5;
-          reasons.push(`Due in ${d} day${d > 1 ? "s" : ""}`);
-        }
+      if (d !== null && d > 0 && d <= DUE_SOON_DAYS) {
+        urgency += 1.5;
+        reasons.push(`Due in ${d} day${d > 1 ? "s" : ""}`);
       }
 
       // In-progress boost (already started = should finish)
@@ -510,7 +510,7 @@ export async function analyzeProjectHealth(
       return {
         taskName: t.name,
         status: t.status,
-        dueDate: t.dueDate || null,
+        dueDate: toDateKey(t.dueDate),
         weight,
         assigneeName: memberName(t.assigneeId),
         priorityScore,

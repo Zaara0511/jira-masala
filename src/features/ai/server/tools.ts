@@ -10,6 +10,8 @@ import {
 import { TaskStatus } from "@/features/tasks/types";
 import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
+import { diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
+import { getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 
 interface AIUser {
   $id: string;
@@ -97,22 +99,21 @@ export interface WorkloadScore {
  *   High   : score >= 35   (an "overloaded" member for Project Health)
  *
  * Deadline model (single deadline concept for the whole app):
- *   overdue            = due date before the start of "today"
+ *   overdue            = due date before "today"
  *   upcomingDeadline   = due within the next 3 days (today .. today + 3d)
+ * Days are calendar days in the user's timezone (POT-02); a story due today
+ * is upcoming, not overdue.
  *
- * @param tasks Tasks belonging to a single member (any status; DONE is ignored).
- * @param now   Centralised reference time so one analysis is internally consistent.
- *              Defaults to the current server time.
+ * @param tasks    Tasks belonging to a single member (any status; DONE is ignored).
+ * @param now      Centralised reference time so one analysis is internally consistent.
+ * @param timeZone The user's IANA timezone, used to decide what "today" is.
  */
 export function computeWorkloadScore(
   tasks: WorkloadTaskInput[],
   now: Date = new Date(),
+  timeZone: string = "UTC",
 ): WorkloadScore {
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-
-  const threeDaysFromNow = new Date(today);
-  threeDaysFromNow.setDate(threeDaysFromNow.getDate() + DUE_SOON_DAYS);
+  const today = todayKey(timeZone, now);
 
   const activeTasks = tasks.filter(
     (t) => t.status !== TaskStatus.DONE
@@ -126,13 +127,12 @@ export function computeWorkloadScore(
     const weight = task.weight ?? DEFAULT_TASK_WEIGHT; // default weight for unweighted tasks
     activeWeight += weight;
 
-    if (task.dueDate) {
-      const due = new Date(task.dueDate);
-      due.setHours(0, 0, 0, 0);
-
-      if (due < today) {
+    const dueKey = toDateKey(task.dueDate);
+    if (dueKey) {
+      const days = diffDateKeys(dueKey, today);
+      if (days < 0) {
         overdueTasks++;
-      } else if (due <= threeDaysFromNow) {
+      } else if (days <= DUE_SOON_DAYS) {
         upcomingDeadlineTasks++;
       }
     }
@@ -165,10 +165,29 @@ export function computeWorkloadScore(
   };
 }
 
+/** Tool output for a task: dates as plain calendar days (BUG-15). */
+const toAITaskResult = (task: AITask) => ({
+  id: task.$id,
+  name: task.name,
+  status: task.status,
+  dueDate: toDateKey(task.dueDate),
+  projectId: task.projectId,
+  assigneeId: task.assigneeId,
+  description: task.description,
+  weight: task.weight,
+});
+
 export const getAITools = (
   databases: Databases,
-  user: AIUser
+  user: AIUser,
+  timeZone: string = "UTC",
 ) => {
+  const isOverdue = (task: AITask) => {
+    if (task.status === TaskStatus.DONE) return false;
+    const key = toDateKey(task.dueDate);
+    return !!key && diffDateKeys(key, todayKey(timeZone)) < 0;
+  };
+
   const checkWorkspaceAccess = async (workspaceId: string) => {
     if (!user?.$id) {
       throw new Error("Unauthorized");
@@ -226,34 +245,14 @@ export const getAITools = (
             queries.push(Query.search("name", search));
           }
 
-          const tasks = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            queries
-          );
+          const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks.documents as unknown as AITask[];
+          let resultTasks = tasks as unknown as AITask[];
           if (overdue) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            resultTasks = resultTasks.filter(t => {
-              if (t.status === TaskStatus.DONE || !t.dueDate) return false;
-              const due = new Date(t.dueDate);
-              due.setHours(0, 0, 0, 0);
-              return due < today;
-            });
+            resultTasks = resultTasks.filter(isOverdue);
           }
 
-          return resultTasks.map((task) => ({
-            id: task.$id,
-            name: task.name,
-            status: task.status,
-            dueDate: task.dueDate,
-            projectId: task.projectId,
-            assigneeId: task.assigneeId,
-            description: task.description,
-            weight: task.weight,
-          }));
+          return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
             error: error instanceof Error ? error.message : "Unable to get tasks",
@@ -336,34 +335,14 @@ export const getAITools = (
             queries.push(Query.search("name", search));
           }
 
-          const tasks = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            queries
-          );
+          const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks.documents as unknown as AITask[];
+          let resultTasks = tasks as unknown as AITask[];
           if (overdue) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            resultTasks = resultTasks.filter(t => {
-              if (t.status === TaskStatus.DONE || !t.dueDate) return false;
-              const due = new Date(t.dueDate);
-              due.setHours(0, 0, 0, 0);
-              return due < today;
-            });
+            resultTasks = resultTasks.filter(isOverdue);
           }
 
-          return resultTasks.map((task) => ({
-            id: task.$id,
-            name: task.name,
-            status: task.status,
-            dueDate: task.dueDate,
-            projectId: task.projectId,
-            assigneeId: task.assigneeId,
-            description: task.description,
-            weight: task.weight,
-          }));
+          return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
             error: error instanceof Error ? error.message : "Unable to get tasks",
@@ -384,16 +363,20 @@ export const getAITools = (
         try {
           await checkWorkspaceAccess(workspaceId);
 
-          const members = await databases.listDocuments(
-            DATABASE_ID,
-            MEMBERS_ID,
-            [Query.equal("workspaceId", workspaceId)]
-          );
+          const members = (await listAllDocuments(databases, MEMBERS_ID, [
+            Query.equal("workspaceId", workspaceId),
+          ])) as unknown as AIMember[];
+          const { users } = await createAdminClient();
+          const names = await getUserSummaries(users, members.map((m) => m.userId));
 
-          return (members.documents as unknown as AIMember[]).map((member) => ({
+          // BUG-06: names let the model resolve "assign to Alish", and
+          // isCurrentUser resolves "assigned to me".
+          return members.map((member) => ({
             id: member.$id,
-            userId: member.userId,
+            name: names.get(member.userId)?.name ?? "Unknown user",
             role: member.role,
+            designation: member.designation,
+            isCurrentUser: member.userId === user.$id,
           }));
         } catch (error: unknown) {
           return {
@@ -429,15 +412,9 @@ export const getAITools = (
           const members = membersResult.documents as unknown as AIMember[];
 
           // Fetch all workspace tasks (non-DONE for workload)
-          const tasksResult = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            [
-              Query.equal("workspaceId", workspaceId),
-              Query.limit(500),
-            ]
-          );
-          const allTasks = tasksResult.documents as unknown as AITask[];
+          const allTasks = (await listAllDocuments(databases, TASKS_ID, [
+            Query.equal("workspaceId", workspaceId),
+          ])) as unknown as AITask[];
 
           // Build per-member workload data
           const memberWorkloads = await Promise.all(
@@ -456,11 +433,12 @@ export const getAITools = (
                 (t) => t.assigneeId === member.$id
               );
 
-              const workload = computeWorkloadScore(memberTasks);
+              const workload = computeWorkloadScore(memberTasks, new Date(), timeZone);
 
               return {
                 memberId: member.$id,
                 name: displayName,
+                isCurrentUser: member.userId === user.$id,
                 role: member.role,
                 designation: member.designation || "Unassigned",
                 activeTasks: workload.activeTasks,
@@ -524,7 +502,7 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
           }
 
           const { analyzeProjectHealth } = await import("./project-health");
-          const result = await analyzeProjectHealth(databases, workspaceId, projectId);
+          const result = await analyzeProjectHealth(databases, workspaceId, projectId, { timeZone });
           return result;
         } catch (error: unknown) {
           return {
@@ -540,32 +518,34 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
 
     proposeStory: tool({
   description:
-    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it.",
+    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it. Always carry over every field the user asked for: due date, status, assignee, project and weight.",
 
   inputSchema: z.object({
     title: z.string(),
 
     description: z.string(),
 
-    projectId: z.string(),
+    projectId: z.string().describe("Project ID from getProjects."),
+
+    projectName: z.string().optional().describe("Human-readable project name."),
 
     dueDate: z
       .string()
       .optional()
       .describe(
-        "Suggested story due date as an ISO date string. Choose a realistic future date if the user did not specify one."
+        "Due date as a calendar day in YYYY-MM-DD format (no time). Use exactly the date the user asked for. If none was given, choose a realistic future date."
       ),
 
     status: z
       .nativeEnum(TaskStatus)
       .optional()
-      .describe("Suggested initial story status."),
+      .describe("Initial status. Use the status the user asked for (e.g. 'Todo' → TODO); default BACKLOG."),
 
     assigneeId: z
       .string()
       .optional()
       .describe(
-        "Recommended workspace member ID for the story assignee."
+        "Member ID (the `id` field from getMembers) of the assignee. For 'assign to me' use the member with isCurrentUser=true."
       ),
 
     assigneeName: z
@@ -648,7 +628,7 @@ Rules for assignment:
           dueDate: z
             .string()
             .describe(
-              "Story deadline as an ISO date string. If the user gives a deadline, plan around it. If no deadline is given, choose a reasonable future deadline based on the estimated implementation effort."
+              "Story deadline as a calendar day in YYYY-MM-DD format. If the user gives a deadline, use it exactly. If no deadline is given, choose a reasonable future deadline based on the estimated implementation effort."
             ),
 
           suggestedAssigneeId: z
@@ -695,7 +675,7 @@ Rules for assignment:
     dueDate: z
       .string()
       .describe(
-        "Subtask deadline as an ISO date string. It must be on or before the parent story deadline."
+        "Subtask deadline as a calendar day in YYYY-MM-DD format. It must be on or before the parent story deadline."
       ),
 
     suggestedAssigneeId: z

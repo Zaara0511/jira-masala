@@ -1,6 +1,5 @@
 "use client";
 
-import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -32,13 +31,15 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 
 import { TaskStatus } from "../types";
-import { createTaskSchema } from "../schemas";
+import { taskFormSchema, type TaskFormValues } from "../schemas";
+import { browserTimeZone, dateKeyToLocalDate, localDateToKey, toDateKey } from "@/lib/dates";
 import { useCreateTask } from "../api/use-create-task";
 
 interface CreateTaskFormProps {
   onCancel?: () => void;
   projectOptions: { id: string, name: string, imageUrl: string }[];
   memberOptions: { id: string, name: string, designation?: string }[];
+  defaultProjectId?: string | null;
 };
 
 import { Sparkles, X } from "lucide-react";
@@ -55,16 +56,17 @@ const FIBONACCI_WEIGHTS = [
   { value: 13, label: "Very large" },
 ];
 
-export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions }: CreateTaskFormProps) => {
+export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
   const { mutate, isPending } = useCreateTask();
 
   const [aiPrompt, setAiPrompt] = useState("");
 
-  const form = useForm<z.infer<typeof createTaskSchema>>({
-    resolver: zodResolver(createTaskSchema.omit({ workspaceId: true })),
+  const form = useForm<TaskFormValues>({
+    resolver: zodResolver(taskFormSchema),
     defaultValues: {
-      workspaceId,
+      // BUG-24: opening the dialog from a project page preselects it.
+      projectId: defaultProjectId ?? undefined,
     },
   });
 
@@ -75,9 +77,8 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions }: Crea
   } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/ai/chat",
-      body: {
-        workspaceId,
-      },
+      headers: () => ({ "x-timezone": browserTimeZone() }),
+      body: () => ({ workspaceId, timeZone: browserTimeZone() }),
     }),
   });
 
@@ -120,8 +121,10 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions }: Crea
           }
 
           // Due Date
-          if (proposal.dueDate) {
-            form.setValue("dueDate", new Date(proposal.dueDate));
+          // "2026-12-25" must stay Dec 25 in every timezone (BUG-15).
+          const proposedKey = toDateKey(proposal.dueDate);
+          if (proposedKey) {
+            form.setValue("dueDate", dateKeyToLocalDate(proposedKey));
           }
 
           // Status
@@ -169,8 +172,8 @@ Only propose the story so the form can be auto-filled.`,
     });
   };
 
-  const onSubmit = (values: z.infer<typeof createTaskSchema>) => {
-    mutate({ json: { ...values, workspaceId } }, {
+  const onSubmit = (values: TaskFormValues) => {
+    mutate({ json: { ...values, dueDate: localDateToKey(values.dueDate), workspaceId } }, {
       onSuccess: () => {
         form.reset();
         onCancel?.();

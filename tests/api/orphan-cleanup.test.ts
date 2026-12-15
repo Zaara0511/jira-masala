@@ -39,3 +39,20 @@ describe("Orphan cleanup script (legacy data from BUG-02 / BUG-03 / POT-09)", ()
     expect(emulator.collection("projects").has(projectA.$id)).toBe(true);
   });
 });
+
+describe("Due-date normalisation script (POT-02 legacy data)", () => {
+  it("rewrites local-midnight instants to UTC midnight of the intended day", async () => {
+    const { normalizeDueDates } = await import("../../scripts/due-dates");
+    const { a, projectA } = seedTwoWorkspaces();
+    const legacy = seedTask({ workspaceId: a.workspace.$id, projectId: projectA.$id, assigneeId: a.member.$id, dueDate: "2026-12-16T18:30:00.000Z" });
+    const canonical = seedTask({ workspaceId: a.workspace.$id, projectId: projectA.$id, assigneeId: a.member.$id, dueDate: "2026-12-20T00:00:00.000Z" });
+
+    const dry = await normalizeDueDates(adminDatabases(), { apply: false });
+    expect(dry.map((c) => c.id)).toEqual([legacy.$id]);
+    expect(emulator.collection("tasks").get(legacy.$id)!.dueDate).toBe("2026-12-16T18:30:00.000+00:00");
+
+    await normalizeDueDates(adminDatabases(), { apply: true });
+    expect(emulator.collection("tasks").get(legacy.$id)!.dueDate).toBe("2026-12-17T00:00:00.000+00:00");
+    expect(emulator.collection("tasks").get(canonical.$id)!.dueDate).toBe("2026-12-20T00:00:00.000+00:00");
+  });
+});
