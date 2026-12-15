@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useQueryState } from "nuqs";
 import { Loader, PlusIcon } from "lucide-react";
 
@@ -24,6 +24,9 @@ import { useTaskFilters } from "../hooks/use-task-filters";
 import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 import { useBulkUpdateTasks } from "../api/use-bulk-update-tasks";
 
+const VIEW_STORAGE_KEY = "jm-task-view";
+const VIEWS = ["table", "kanban", "calendar"];
+
 interface TaskViewSwitcherProps {
   hideProjectFilter?: boolean;
 };
@@ -36,9 +39,21 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
     dueDate,
     weight,
   }] = useTaskFilters();
-  const [view, setView] = useQueryState("task-view", {
-    defaultValue: "table",
-  });
+  const [viewParam, setViewParam] = useQueryState("task-view");
+  const view = viewParam ?? "table";
+
+  // BUG-30: remember the chosen view, so coming back without ?task-view
+  // (e.g. from the sidebar) restores it instead of resetting to Table.
+  useEffect(() => {
+    if (viewParam) return;
+    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (stored && VIEWS.includes(stored)) setViewParam(stored);
+  }, [viewParam, setViewParam]);
+
+  const setView = (next: string) => {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    setViewParam(next);
+  };
 
   const workspaceId = useWorkspaceId();
   const paramProjectId = useProjectId();
@@ -69,7 +84,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
 
   return (
     <Tabs
-      defaultValue={view}
+      value={view}
       onValueChange={setView}
       className="flex-1 w-full border rounded-lg"
     >

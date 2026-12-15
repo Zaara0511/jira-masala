@@ -34,7 +34,8 @@ export const columns: ColumnDef<Task>[] = [
     cell: ({ row }) => {
       const name = row.original.name;
 
-      return <p className="line-clamp-1">{name}</p>
+      // BUG-13: long (or unbroken) names are truncated, never widen the table.
+      return <p className="max-w-[320px] truncate" title={name}>{name}</p>
     }
   },
   {
@@ -60,7 +61,7 @@ export const columns: ColumnDef<Task>[] = [
             name={project?.name ?? "No project"}
             image={project?.imageUrl}
           />
-          <p className="line-clamp-1">{project?.name ?? "No project"}</p>
+          <p className="max-w-[200px] truncate" title={project?.name}>{project?.name ?? "No project"}</p>
         </div>
       )
     }
@@ -88,7 +89,7 @@ export const columns: ColumnDef<Task>[] = [
             fallbackClassName="text-xs"
             name={assignee?.name ?? "Unassigned"}
           />
-          <p className="line-clamp-1">{assignee?.name ?? "Unassigned"}</p>
+          <p className="max-w-[200px] truncate" title={assignee?.name}>{assignee?.name ?? "Unassigned"}</p>
         </div>
       )
     }

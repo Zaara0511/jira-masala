@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDistanceToNow } from "date-fns";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Bell, CheckSquare, MessageSquare, Folder } from "lucide-react";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
@@ -9,6 +9,7 @@ import { useGetNotifications } from "@/features/notifications/api/use-get-notifi
 import { useMarkNotificationRead } from "@/features/notifications/api/use-mark-notification-read";
 import { useMarkAllNotificationsRead } from "@/features/notifications/api/use-mark-all-notifications-read";
 import { Notification } from "@/features/notifications/types";
+import { notificationHref } from "@/features/notifications/utils";
 
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,6 @@ import { PageLoader } from "@/components/page-loader";
 
 const NotificationsPage = () => {
   const workspaceId = useWorkspaceId();
-  const router = useRouter();
 
   const { data: notificationsData, isLoading } = useGetNotifications({ workspaceId });
   const { mutate: markRead } = useMarkNotificationRead();
@@ -28,12 +28,6 @@ const NotificationsPage = () => {
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.isRead) {
       markRead({ param: { notificationId: notification.$id } });
-    }
-
-    if (notification.entityType === "task" && notification.entityId) {
-      router.push(`/workspaces/${workspaceId}/tasks/${notification.entityId}`);
-    } else if (notification.entityType === "project" && notification.entityId) {
-      router.push(`/workspaces/${workspaceId}/projects/${notification.entityId}`);
     }
   };
 
@@ -85,18 +79,24 @@ const NotificationsPage = () => {
                 if (notification.type === "TASK_COMMENTED" || notification.type === "COMMENT_MENTIONED") Icon = MessageSquare;
                 if (notification.type === "PROJECT_UPDATED") Icon = Folder;
 
+                // BUG-17: every notification is a real link to its story or project.
+                const href = notificationHref(notification, workspaceId);
+                const Item = href ? Link : "div";
                 return (
-                  <div
+                  <Item
                     key={notification.$id}
+                    href={href ?? ""}
                     onClick={() => handleNotificationClick(notification)}
-                    className={`flex items-start gap-x-4 p-4 rounded-lg border cursor-pointer transition hover:shadow-sm ${
+                    className={`flex items-start gap-x-4 p-4 rounded-lg border transition hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      href ? "cursor-pointer" : ""
+                    } ${
                       isUnread ? "bg-blue-50/30 border-blue-100" : "bg-white border-neutral-100"
                     }`}
                   >
                     <div className={`p-2 rounded-full ${isUnread ? "bg-blue-100 text-blue-600" : "bg-neutral-100 text-neutral-500"}`}>
                       <Icon className="w-4 h-4" />
                     </div>
-                    <div className="flex-1 space-y-1">
+                    <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-center justify-between">
                         <p className={`text-sm ${isUnread ? "font-semibold text-neutral-900" : "font-medium text-neutral-700"}`}>
                           {notification.title}
@@ -105,7 +105,7 @@ const NotificationsPage = () => {
                           {formatDistanceToNow(new Date(notification.$createdAt), { addSuffix: true })}
                         </p>
                       </div>
-                      <p className="text-sm text-neutral-600">
+                      <p className="text-sm text-neutral-600 break-words">
                         {notification.message}
                       </p>
                     </div>
@@ -114,7 +114,7 @@ const NotificationsPage = () => {
                         <div className="w-2.5 h-2.5 bg-blue-500 rounded-full" />
                       </div>
                     )}
-                  </div>
+                  </Item>
                 );
               })}
             </div>

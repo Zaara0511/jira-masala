@@ -18,7 +18,10 @@ const AuthLayout = ({ children }: AuthLayoutProps) => {
     <main className="bg-neutral-100 min-h-screen">
       <div className="mx-auto max-w-screen-2xl p-4">
         <nav className="flex justify-between items-center">
-          <Image src="/logo.svg" alt="Jira-Masala" width={152} height={56} />
+          {/* BUG-32: reserve the logo's box and load it eagerly (no layout shift). */}
+          <div className="relative h-14 w-[152px] shrink-0">
+            <Image src="/logo.svg" alt="Jira-Masala" width={152} height={56} priority />
+          </div>
           <Button asChild variant="secondary">
             <Link href={isSignIn ? "/sign-up" : "/sign-in"}>
               {isSignIn ? "Sign Up" : "Login"}

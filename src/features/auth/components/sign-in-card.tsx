@@ -93,6 +93,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
                     <Input
                       {...field}
                       type="email"
+                      autoComplete="email"
                       placeholder="Enter email address"
                     />
                   </FormControl>
@@ -109,6 +110,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
                     <Input
                       {...field}
                       type="password"
+                      autoComplete="current-password"
                       placeholder="Enter password"
                     />
                   </FormControl>
@@ -144,7 +146,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
           className="w-full"
         >
           <FaGithub className="mr-2 size-5" />
-          {providerLoading === "github" ? "Signing in with Github..." : "Login with Github"}
+          {providerLoading === "github" ? "Signing in with GitHub..." : "Login with GitHub"}
         </Button>
       </CardContent>
       <div className="px-7">

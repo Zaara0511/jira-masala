@@ -7,7 +7,7 @@ import { Send, Edit2, Trash2 } from "lucide-react";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { useTaskId } from "@/features/tasks/hooks/use-task-id";
 import { useGetComments } from "../api/use-get-comments";
-import { useCreateComment } from "../api/use-create-comment";
+import { isPendingComment, useCreateComment } from "../api/use-create-comment";
 import { useUpdateComment } from "../api/use-update-comment";
 import { useDeleteComment } from "../api/use-delete-comment";
 import { useGetMembers } from "@/features/members/api/use-get-members";
@@ -81,19 +81,14 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
     e.preventDefault();
     if (!content.trim()) return;
 
+    // Optimistic: clear the box right away; the comment appears at once and
+    // the text is restored if saving fails.
+    const text = content.trim();
+    setContent("");
+    setMentionQuery(null);
     createComment(
-      {
-        json: {
-          taskId,
-          content: content.trim(),
-        },
-      },
-      {
-        onSuccess: () => {
-          setContent("");
-          setMentionQuery(null);
-        },
-      }
+      { json: { taskId, content: text } },
+      { onError: () => setContent(text) }
     );
   };
 
@@ -194,7 +189,7 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
             </p>
           ) : (
             comments?.documents?.map((comment: Comment) => (
-              <div key={comment.$id} className="flex gap-x-4">
+              <div key={comment.$id} className={`flex gap-x-4 ${isPendingComment(comment) ? "opacity-60" : ""}`}>
                 <Avatar className="w-8 h-8">
                   <AvatarFallback className="text-xs bg-blue-600 text-white font-semibold">
                     {comment.authorName?.charAt(0).toUpperCase()}
@@ -204,7 +199,9 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
                   <div className="flex items-center gap-x-2">
                     <p className="text-sm font-medium">{comment.authorName}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDistanceToNow(new Date(comment.$createdAt), { addSuffix: true })}
+                      {isPendingComment(comment)
+                        ? "Posting…"
+                        : formatDistanceToNow(new Date(comment.$createdAt), { addSuffix: true })}
                       {comment.isEdited && " (edited)"}
                     </p>
                   </div>
@@ -240,12 +237,13 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
                       {comment.content.split(/(@\w+\s?\w*)/g).map((part: string, i: number) =>
                         part.startsWith('@') ? <span key={i} className="text-blue-600 font-semibold">{part}</span> : part
                       )}
-                      {/* Actions hover */}
-                      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition flex items-center bg-white shadow-sm border rounded-md">
+                      {/* Actions: on hover or keyboard focus; not for unsaved comments */}
+                      <div className={`absolute top-2 right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition flex items-center bg-white shadow-sm border rounded-md ${isPendingComment(comment) ? "hidden" : ""}`}>
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7"
+                          aria-label="Edit comment"
                           onClick={() => handleEdit(comment.$id, comment.content)}
                         >
                           <Edit2 className="w-3.5 h-3.5 text-neutral-500" />
@@ -256,6 +254,7 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
                           className="h-7 w-7 text-red-600 hover:text-red-700 hover:bg-red-50"
                           onClick={() => handleDelete(comment.$id)}
                           disabled={isDeleting}
+                          aria-label="Delete comment"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>

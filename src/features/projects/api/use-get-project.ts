@@ -11,6 +11,7 @@ export const useGetProject = ({
 }: UseGetProjectProps) => {
   const query = useQuery({
     queryKey: ["project", projectId],
+    enabled: !!projectId,
     queryFn: async () => {
       const response = await client.api.projects[":projectId"].$get({
         param: { projectId },

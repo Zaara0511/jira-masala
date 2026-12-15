@@ -17,6 +17,8 @@ export const useUpdateTask = () => {
     Error,
     RequestType
   >({
+    // POT-04: story edits from this tab are applied in order.
+    scope: { id: "task-update" },
     mutationFn: async ({ json, param }) => {
       const response = await client.api.tasks[":taskId"]["$patch"]({ json, param });
 

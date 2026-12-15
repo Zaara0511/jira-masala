@@ -17,6 +17,9 @@ export const useBulkUpdateTasks = () => {
     Error,
     RequestType
   >({
+    // POT-04: drags are saved one after another, in the order they happened,
+    // so a fast series of moves can never be applied out of order.
+    scope: { id: "kanban-bulk-update" },
     mutationFn: async ({ json }) => {
       const response = await client.api.tasks["bulk-update"]["$post"]({ json });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   DragDropContext,
   Droppable,
@@ -71,6 +71,24 @@ export const DataKanban = ({
 
     setTasks(newTasks);
   }, [data]);
+
+  // BUG-28: moving a card out of the tallest column makes the page shorter;
+  // when the user is scrolled near the bottom the browser then clamps the
+  // scroll position and the page "jumps". Once a drag starts, the board keeps
+  // at least the height it had, so the page never shrinks under the user.
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [lockedHeight, setLockedHeight] = useState<number | undefined>();
+  // Measured in onBeforeCapture, i.e. before the card is lifted out of its
+  // column (afterwards the column is already shorter by the card's margin).
+  const onBeforeCapture = useCallback(() => {
+    const height = boardRef.current?.offsetHeight;
+    if (height) setLockedHeight((prev) => Math.max(prev ?? 0, height));
+  }, []);
+  // A different set of stories (filters, another project) releases the lock.
+  const storyCount = data.length;
+  useEffect(() => {
+    setLockedHeight(undefined);
+  }, [storyCount]);
 
   const onDragEnd = useCallback((result: DropResult) => {
     if (!result.destination) return;
@@ -154,8 +172,8 @@ export const DataKanban = ({
   }, [onChange]);
 
   return (
-    <DragDropContext onDragEnd={onDragEnd}>
-      <div className="flex overflow-x-auto">
+    <DragDropContext onBeforeCapture={onBeforeCapture} onDragEnd={onDragEnd}>
+      <div ref={boardRef} className="flex overflow-x-auto" style={{ minHeight: lockedHeight }}>
         {boards.map((board) => {
           return (
             <div key={board} className="flex-1 mx-2 bg-muted p-1.5 rounded-md min-w-[200px]">

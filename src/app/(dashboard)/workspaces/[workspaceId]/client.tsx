@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { formatDistanceToNow } from "date-fns";
 import { CalendarIcon, PlusIcon, SettingsIcon } from "lucide-react";
 
 import { Task } from "@/features/tasks/types";
@@ -25,6 +24,19 @@ import { PageLoader } from "@/components/page-loader";
 import { Card, CardContent } from "@/components/ui/card";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { MemberAvatar } from "@/features/members/components/member-avatar";
+import { cn } from "@/lib/utils";
+import { localDateToKey, relativeDue } from "@/lib/dates";
+
+/** BUG-27: "in 4 days" / "2 years ago", red when overdue. */
+const DueLabel = ({ value }: { value: string }) => {
+  const rel = relativeDue(value, localDateToKey(new Date()));
+  if (!rel) return <span className="truncate">No due date</span>;
+  return (
+    <span className={cn("truncate", rel.overdue && "text-red-600 font-medium")}>
+      {rel.overdue ? `Overdue · ${rel.label.toLowerCase()}` : `Due ${rel.label.toLowerCase()}`}
+    </span>
+  );
+};
 
 export const WorkspaceIdClient = () => {
   const workspaceId = useWorkspaceId();
@@ -94,14 +106,12 @@ export const TaskList = ({ data, total }: TaskListProps) => {
                       ) : null}
                     </div>
 
-                    <div className="flex items-center gap-x-2">
-                      <p>{task.project?.name}</p>
+                    <div className="flex items-center gap-x-2 min-w-0">
+                      <p className="truncate max-w-[50%]">{task.project?.name ?? "No project"}</p>
                       <div className="size-1 rounded-full bg-neutral-300" />
                       <div className="text-sm text-muted-foreground flex items-center">
                         <CalendarIcon className="size-3 mr-1" />
-                        <span className="truncate">
-                          {formatDistanceToNow(new Date(task.dueDate))}
-                        </span>
+                        <DueLabel value={task.dueDate} />
                       </div>
                     </div>
                   </CardContent>

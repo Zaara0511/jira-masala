@@ -7,7 +7,7 @@ export const ActivityClient = () => {
     <div className="flex flex-col gap-y-4 w-full h-full p-4">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-semibold">Activity Log</h1>
+          <h2 className="text-2xl font-semibold">Activity Log</h2>
           <p className="text-muted-foreground text-sm">
             Track important changes and actions performed across this workspace.
           </p>
