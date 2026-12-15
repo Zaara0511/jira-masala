@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.tasks["bulk-update"]["$post"], 200>;
@@ -20,7 +21,7 @@ export const useBulkUpdateTasks = () => {
       const response = await client.api.tasks["bulk-update"]["$post"]({ json });
 
       if (!response.ok) {
-        throw new Error("Failed to update stories");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to update stories"));
       }
 
       return await response.json();
@@ -30,8 +31,8 @@ export const useBulkUpdateTasks = () => {
 
       invalidateTaskData(queryClient);
     },
-    onError: () => {
-      toast.error("Failed to update stories");
+    onError: (error) => {
+      toast.error(error.message || "Failed to update stories");
     }
   });
 

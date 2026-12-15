@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.tasks[":taskId"]["$delete"], 200>;
@@ -20,7 +21,7 @@ export const useDeleteTask = () => {
       const response = await client.api.tasks[":taskId"]["$delete"]({ param });
 
       if (!response.ok) {
-        throw new Error("Failed to delete story");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to delete story"));
       }
 
       return await response.json();
@@ -30,8 +31,8 @@ export const useDeleteTask = () => {
 
       invalidateTaskData(queryClient, data.$id);
     },
-    onError: () => {
-      toast.error("Failed to delete story");
+    onError: (error) => {
+      toast.error(error.message || "Failed to delete story");
     }
   });
 

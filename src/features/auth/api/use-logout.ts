@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
 type ResponseType = InferResponseType<typeof client.api.auth.logout["$post"]>;
 
@@ -19,7 +20,7 @@ export const useLogout = () => {
       const response = await client.api.auth.logout["$post"]();
 
       if (!response.ok) {
-        throw new Error("Failed to logout");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to logout"));
       }
 
       return await response.json();
@@ -30,8 +31,8 @@ export const useLogout = () => {
       queryClient.invalidateQueries({ queryKey: ["current"] });
       queryClient.invalidateQueries({ queryKey: ["workspaces"] });
     },
-    onError: () => {
-      toast.error("Failed to log out");
+    onError: (error) => {
+      toast.error(error.message || "Failed to log out");
     }
   });
 

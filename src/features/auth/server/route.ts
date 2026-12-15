@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ID } from "node-appwrite";
+import { AppwriteException, ID } from "node-appwrite";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { zValidator } from "@hono/zod-validator";
 
@@ -26,10 +26,19 @@ const app = new Hono()
       const { email, password } = c.req.valid("json");
 
       const { account } = await createAdminClient();
-      const session = await account.createEmailPasswordSession(
-        email,
-        password,
-      );
+      let session;
+      try {
+        session = await account.createEmailPasswordSession(email, password);
+      } catch (error) {
+        // BUG-08: a wrong password is a 401, not a 500.
+        if (error instanceof AppwriteException && (error.code === 401 || error.code === 400)) {
+          return c.json({ error: "Invalid email or password" }, 401);
+        }
+        if (error instanceof AppwriteException && error.code === 429) {
+          return c.json({ error: "Too many attempts. Please wait and try again." }, 429);
+        }
+        throw error;
+      }
 
       setCookie(c, AUTH_COOKIE, session.secret, {
         path: "/",
@@ -49,12 +58,20 @@ const app = new Hono()
       const { name, email, password } = c.req.valid("json");
 
       const { account } = await createAdminClient();
-      await account.create(
-        ID.unique(),
-        email,
-        password,
-        name,
-      );
+      try {
+        await account.create(ID.unique(), email, password, name);
+      } catch (error) {
+        if (error instanceof AppwriteException && error.code === 409) {
+          return c.json({ error: "An account with this email already exists" }, 409);
+        }
+        if (error instanceof AppwriteException && error.code === 400) {
+          return c.json({ error: error.message || "Invalid sign-up details" }, 400);
+        }
+        if (error instanceof AppwriteException && error.code === 429) {
+          return c.json({ error: "Too many attempts. Please wait and try again." }, 429);
+        }
+        throw error;
+      }
 
       const session = await account.createEmailPasswordSession(
         email,
@@ -75,8 +92,13 @@ const app = new Hono()
   .post("/logout", sessionMiddleware, async (c) => {
     const account = c.get("account");
 
-    deleteCookie(c, AUTH_COOKIE);
-    await account.deleteSession("current");
+    deleteCookie(c, AUTH_COOKIE, { path: "/" });
+    try {
+      await account.deleteSession("current");
+    } catch (error) {
+      // The session may already be gone; the cookie is cleared either way.
+      if (!(error instanceof AppwriteException && (error.code === 401 || error.code === 404))) throw error;
+    }
 
     return c.json({ success: true });
   });

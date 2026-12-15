@@ -31,7 +31,12 @@ import { useLogin } from "../api/use-login";
 import { useState } from "react";
 import { toast } from "sonner";
 
-export const SignInCard = () => {
+interface SignInCardProps {
+  /** Set when the OAuth callback could not create a session. */
+  oauthError?: boolean;
+}
+
+export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
   const { mutate, isPending } = useLogin();
   const [providerLoading, setProviderLoading] = useState<"google" | "github" | null>(null);
 
@@ -72,6 +77,11 @@ export const SignInCard = () => {
         <DottedSeparator  />
       </div>
       <CardContent className="p-7">
+        {oauthError && (
+          <p role="alert" className="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            Sign-in with Google or GitHub did not complete. Please try again.
+          </p>
+        )}
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField

@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { ArrowLeftIcon, MoreVerticalIcon } from "lucide-react";
 
 import { MemberRole } from "@/features/members/types";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { MemberAvatar } from "@/features/members/components/member-avatar";
 import { useDeleteMember } from "@/features/members/api/use-delete-member";
@@ -40,6 +41,8 @@ export const MembersList = () => {
   );
   
   const { data } = useGetMembers({ workspaceId });
+  // BUG-21: admin-only actions are hidden from members; a member can only leave.
+  const { data: me, isAdmin } = useCurrentMember({ workspaceId });
   const {
     mutate: deleteMember,
     isPending: isDeletingMember
@@ -116,17 +119,21 @@ export const MembersList = () => {
                 </div>
                 <p className="text-xs text-muted-foreground">{member.email}</p>
               </div>
+              {(isAdmin || member.$id === me?.$id) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     className="ml-auto"
                     variant="secondary"
                     size="icon"
+                    aria-label={`Actions for ${member.name}`}
                   >
                     <MoreVerticalIcon className="size-4 text-muted-foreground" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="bottom" align="end">
+                  {isAdmin && (
+                  <>
                   <DropdownMenuItem
                     className="font-medium"
                     onClick={() => setEditingMember(member)}
@@ -148,15 +155,18 @@ export const MembersList = () => {
                   >
                     Set as Member
                   </DropdownMenuItem>
+                  </>
+                  )}
                   <DropdownMenuItem
                     className="font-medium text-amber-700"
                     onClick={() => handleDeleteMember(member.$id)}
                     disabled={isDeletingMember}
                   >
-                    Remove {member.name}
+                    {member.$id === me?.$id ? "Leave workspace" : `Remove ${member.name}`}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              )}
             </div>
             {index < data.documents.length - 1 && (
               <Separator className="my-2.5" />

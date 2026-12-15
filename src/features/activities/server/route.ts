@@ -4,7 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { getMember } from "@/features/members/utils";
+import { requireMember } from "@/lib/server/access";
 import { DATABASE_ID, ACTIVITIES_ID } from "@/config";
 import { Activity } from "../types";
 
@@ -15,13 +15,13 @@ const app = new Hono()
     zValidator(
       "query",
       z.object({
-        workspaceId: z.string(),
+        workspaceId: z.string().min(1),
         projectId: z.string().nullish(),
         userId: z.string().nullish(),
         eventCategory: z.string().nullish(),
         action: z.string().nullish(),
-        limit: z.coerce.number().optional().default(20),
-        offset: z.coerce.number().optional().default(0),
+        limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+        offset: z.coerce.number().int().min(0).optional().default(0),
       })
     ),
     async (c) => {
@@ -38,15 +38,7 @@ const app = new Hono()
         offset
       } = c.req.valid("query");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      await requireMember(databases, workspaceId, user.$id);
 
       const queries = [
         Query.equal("workspaceId", workspaceId),

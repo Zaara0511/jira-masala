@@ -51,17 +51,6 @@ export async function createNotification({
     if (projectId) payload.projectId = projectId;
     if (taskId) payload.taskId = taskId;
 
-    console.log("📦 Notification payload:", {
-      recipientId,
-      recipientName: recipientId,
-      workspaceId,
-      projectId,
-      taskId,
-      actorId,
-      actorName,
-      type,
-    });
-
     const notification = await databases.createDocument(
       DATABASE_ID,
       NOTIFICATIONS_ID,
@@ -69,9 +58,11 @@ export async function createNotification({
       payload
     );
 
-    console.log("✅ Notification created:", notification.$id);
+    return notification;
   } catch (error) {
+    // A notification is a side effect: failing to create one must not fail
+    // (and invite a retry of) the story or comment that was already saved.
     console.error("Failed to create notification", error);
-    throw error;
+    return null;
   }
 }

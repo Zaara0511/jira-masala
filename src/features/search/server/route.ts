@@ -4,7 +4,8 @@ import { z } from "zod";
 import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { DATABASE_ID, TASKS_ID, PROJECTS_ID, MEMBERS_ID, COMMENTS_ID } from "@/config";
+import { DATABASE_ID, TASKS_ID, PROJECTS_ID, COMMENTS_ID } from "@/config";
+import { requireMember } from "@/lib/server/access";
 import { Task } from "@/features/tasks/types";
 import { Project } from "@/features/projects/types";
 import { Comment } from "@/features/comments/types";
@@ -23,19 +24,7 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId, query } = c.req.valid("query");
 
-      // Verify member is in the workspace
-      const members = await databases.listDocuments(
-        DATABASE_ID,
-        MEMBERS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.equal("userId", user.$id)
-        ]
-      );
-
-      if (members.total === 0) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      await requireMember(databases, workspaceId, user.$id);
 
       const results: SearchResult[] = [];
 

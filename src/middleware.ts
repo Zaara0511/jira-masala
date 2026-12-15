@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { AUTH_COOKIE } from "@/features/auth/constants";
+
+/**
+ * BUG-33: signed-out requests for protected pages are redirected on the
+ * server (307) instead of returning 200 and redirecting in the browser.
+ *
+ * This checks only that a session cookie is present; whether the session is
+ * still valid is verified by the pages and API as before. The API (/api/*)
+ * is excluded because it answers with 401 JSON itself.
+ */
+const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/oauth", "/privacy", "/terms"];
+
+export function middleware(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return NextResponse.next();
+  }
+
+  if (!request.cookies.get(AUTH_COOKIE)?.value) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/sign-in";
+    url.search = "";
+    // Bring the user back to the page they asked for after signing in.
+    if (pathname !== "/") url.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(url);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  // Everything except the API, Next internals and static files.
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|txt|xml)$).*)"],
+};

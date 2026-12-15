@@ -3,6 +3,7 @@
 import { useGetWorkspace } from "@/features/workspaces/api/use-get-workspace";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { EditWorkspaceForm } from "@/features/workspaces/components/edit-workspace-form";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
 
 import { PageLoader } from "@/components/page-loader";
 import { PageError } from "@/components/page-error";
@@ -10,18 +11,19 @@ import { PageError } from "@/components/page-error";
 export const WorkspaceIdSettingsClient = () => {
   const workspaceId = useWorkspaceId();
   const { data: initialValues, isLoading } = useGetWorkspace({ workspaceId });
+  const { isAdmin, isLoading: isLoadingMember } = useCurrentMember({ workspaceId });
 
-  if (isLoading) {
+  if (isLoading || isLoadingMember) {
     return <PageLoader />
   }
 
   if (!initialValues) {
-    return <PageError message="Project not found" />
+    return <PageError message="Workspace not found" />
   }
 
   return (
     <div className="w-full lg:max-w-xl">
-      <EditWorkspaceForm initialValues={initialValues} />
+      <EditWorkspaceForm initialValues={initialValues} canManage={isAdmin} />
     </div>
   );
 };

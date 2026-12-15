@@ -36,9 +36,11 @@ import { useResetInviteCode } from "../api/use-reset-invite-code";
 interface EditWorkspaceFormProps {
   onCancel?: () => void;
   initialValues: Workspace;
+  /** BUG-21: false for MEMBERs, who see the settings read-only. */
+  canManage?: boolean;
 };
 
-export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceFormProps) => {
+export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }: EditWorkspaceFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateWorkspace();
   const { 
@@ -146,9 +148,14 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
           <DottedSeparator />
         </div>
         <CardContent className="p-7">
+          {!canManage && (
+            <p className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">
+              Only workspace admins can change these settings.
+            </p>
+          )}
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)}>
-              <div className="flex flex-col gap-y-4">
+              <fieldset disabled={!canManage} className="flex flex-col gap-y-4">
                 <FormField
                   control={form.control}
                   name="name"
@@ -239,9 +246,9 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
                     </div>
                   )}
                 />
-              </div>
-              <DottedSeparator className="py-7" />
-              <div className="flex items-center justify-between">
+              </fieldset>
+              <DottedSeparator className={cn("py-7", !canManage && "hidden")} />
+              <div className={cn("flex items-center justify-between", !canManage && "hidden")}>
                 <Button
                   type="button"
                   size="lg"
@@ -265,7 +272,7 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
         </CardContent>
       </Card>
 
-      <Card className="w-ful h-full border-none shadow-none">
+      <Card className="w-full h-full border-none shadow-none">
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Invite Members</h3>
@@ -284,22 +291,26 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
               </Button>
              </div>
            </div>
-           <DottedSeparator className="py-7" />
-           <Button
-            className="mt-6 w-fit ml-auto"
-            size="sm"
-            variant="destructive"
-            type="button"
-            disabled={isPending || isResettingInviteCode}
-            onClick={handleResetInviteCode}
-           >
-            Reset invite link
-           </Button>
+           {canManage && (
+             <>
+               <DottedSeparator className="py-7" />
+               <Button
+                className="mt-6 w-fit ml-auto"
+                size="sm"
+                variant="destructive"
+                type="button"
+                disabled={isPending || isResettingInviteCode}
+                onClick={handleResetInviteCode}
+               >
+                Reset invite link
+               </Button>
+             </>
+           )}
           </div>
         </CardContent>
       </Card>
 
-      <Card className="w-ful h-full border-none shadow-none">
+      <Card className={cn("w-full h-full border-none shadow-none", !canManage && "hidden")}>
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Danger Zone</h3>

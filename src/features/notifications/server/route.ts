@@ -6,6 +6,9 @@ import { Query } from "node-appwrite";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { DATABASE_ID, NOTIFICATIONS_ID } from "@/config";
 import { Notification } from "../types";
+import { requireMember } from "@/lib/server/access";
+import { getDocumentOrNull } from "@/lib/server/documents";
+import { forbidden, notFound } from "@/lib/server/errors";
 
 const app = new Hono()
   .get(
@@ -17,6 +20,8 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId } = c.req.valid("query");
 
+      await requireMember(databases, workspaceId, user.$id);
+
       const notifications = await databases.listDocuments<Notification>(
         DATABASE_ID,
         NOTIFICATIONS_ID,
@@ -27,12 +32,6 @@ const app = new Hono()
           Query.limit(50),
         ]
       );
-      console.log("🔔 Notifications fetched:", {
-        userId: user.$id,
-        workspaceId,
-        count: notifications.total,
-        documents: notifications.documents,
-      });
 
       return c.json({ data: notifications });
     }
@@ -45,14 +44,11 @@ const app = new Hono()
       const user = c.get("user");
       const { notificationId } = c.req.param();
 
-      const notification = await databases.getDocument<Notification>(
-        DATABASE_ID,
-        NOTIFICATIONS_ID,
-        notificationId
-      );
+      const notification = await getDocumentOrNull<Notification>(databases, NOTIFICATIONS_ID, notificationId);
+      if (!notification) throw notFound("Notification not found");
 
       if (notification.recipientId !== user.$id) {
-        return c.json({ error: "Unauthorized" }, 401);
+        throw forbidden("This notification belongs to someone else");
       }
 
       const updated = await databases.updateDocument<Notification>(

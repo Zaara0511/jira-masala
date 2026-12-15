@@ -6,58 +6,59 @@ import { zValidator } from "@hono/zod-validator";
 import { createAdminClient } from "@/lib/appwrite";
 import { DATABASE_ID, MEMBERS_ID } from "@/config";
 import { sessionMiddleware } from "@/lib/session-middleware";
+import { requireAdmin, requireMember } from "@/lib/server/access";
+import { getDocumentOrNull, getUserSummaries, listAllDocuments } from "@/lib/server/documents";
+import { badRequest, forbidden, notFound } from "@/lib/server/errors";
 
 import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
 
-import { getMember } from "../utils";
 import { Member, MemberRole } from "../types";
 
 const app = new Hono()
   .get(
     "/",
     sessionMiddleware,
-    zValidator("query", z.object({ workspaceId: z.string() })),
+    zValidator("query", z.object({ workspaceId: z.string().min(1) })),
     async (c) => {
       const { users } = await createAdminClient();
       const databases = c.get("databases");
       const user = c.get("user");
       const { workspaceId } = c.req.valid("query");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
+      await requireMember(databases, workspaceId, user.$id);
+
+      const members = await listAllDocuments<Member>(databases, MEMBERS_ID, [
+        Query.equal("workspaceId", workspaceId),
+      ]);
+      const names = await getUserSummaries(users, members.map((m) => m.userId));
+
+      const populatedMembers = members.map((member) => {
+        const summary = names.get(member.userId) ?? { name: "Unknown user", email: "" };
+        return { ...member, name: summary.name, email: summary.email };
       });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const members = await databases.listDocuments<Member>(
-        DATABASE_ID,
-        MEMBERS_ID,
-        [Query.equal("workspaceId", workspaceId)]
-      );
-
-      const populatedMembers = await Promise.all(
-        members.documents.map(async (member) => {
-          const user = await users.get(member.userId);
-
-          return {
-            ...member,
-            name: user.name || user.email,
-            email: user.email,
-          }
-        })
-      );
 
       return c.json({
         data: {
-          ...members,
+          total: populatedMembers.length,
           documents: populatedMembers,
         },
       });
+    }
+  )
+  .get(
+    "/me",
+    sessionMiddleware,
+    zValidator("query", z.object({ workspaceId: z.string().min(1) })),
+    async (c) => {
+      // BUG-21: lets the UI hide admin-only controls from members.
+      const databases = c.get("databases");
+      const user = c.get("user");
+      const { workspaceId } = c.req.valid("query");
+
+      const member = await requireMember(databases, workspaceId, user.$id);
+
+      return c.json({ data: { $id: member.$id, role: member.role, userId: member.userId } });
     }
   )
   .delete(
@@ -68,41 +69,31 @@ const app = new Hono()
       const user = c.get("user");
       const databases = c.get("databases");
 
-      const memberToDelete = await databases.getDocument(
-        DATABASE_ID,
-        MEMBERS_ID,
-        memberId,
-      );
+      const memberToDelete = await getDocumentOrNull<Member>(databases, MEMBERS_ID, memberId);
+      if (!memberToDelete) throw notFound("Member not found");
 
-      const allMembersInWorkspace = await databases.listDocuments(
-        DATABASE_ID,
-        MEMBERS_ID,
-        [Query.equal("workspaceId", memberToDelete.workspaceId)]
-      );
+      const member = await requireMember(databases, memberToDelete.workspaceId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId: memberToDelete.workspaceId,
-        userId: user.$id
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
+      // Members may leave; only admins may remove someone else.
       if (member.$id !== memberToDelete.$id && member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
+        throw forbidden("Only workspace admins can remove other members");
       }
 
-      if (allMembersInWorkspace.total === 1) {
-        return c.json({ error: "Cannot delete the only member" }, 400);
+      const allMembersInWorkspace = await listAllDocuments<Member>(databases, MEMBERS_ID, [
+        Query.equal("workspaceId", memberToDelete.workspaceId),
+      ]);
+
+      if (allMembersInWorkspace.length === 1) {
+        throw badRequest("Cannot delete the only member");
       }
 
-      await databases.deleteDocument(
-        DATABASE_ID,
-        MEMBERS_ID,
-        memberId,
-      );
+      // Never leave a workspace without an admin.
+      const admins = allMembersInWorkspace.filter((m) => m.role === MemberRole.ADMIN);
+      if (memberToDelete.role === MemberRole.ADMIN && admins.length === 1) {
+        throw badRequest("Cannot remove the only admin. Make someone else an admin first.");
+      }
+
+      await databases.deleteDocument(DATABASE_ID, MEMBERS_ID, memberId);
 
       await createActivity({
         databases,
@@ -136,50 +127,31 @@ const app = new Hono()
       const user = c.get("user");
       const databases = c.get("databases");
 
-      const memberToUpdate = await databases.getDocument(
-        DATABASE_ID,
-        MEMBERS_ID,
-        memberId,
-      );
+      const memberToUpdate = await getDocumentOrNull<Member>(databases, MEMBERS_ID, memberId);
+      if (!memberToUpdate) throw notFound("Member not found");
 
-      const allMembersInWorkspace = await databases.listDocuments(
-        DATABASE_ID,
-        MEMBERS_ID,
-        [Query.equal("workspaceId", memberToUpdate.workspaceId)]
-      );
+      const member = await requireMember(databases, memberToUpdate.workspaceId, user.$id);
+      requireAdmin(member, "change member roles or designations");
 
-      const member = await getMember({
-        databases,
-        workspaceId: memberToUpdate.workspaceId,
-        userId: user.$id
-      });
+      const allMembersInWorkspace = await listAllDocuments<Member>(databases, MEMBERS_ID, [
+        Query.equal("workspaceId", memberToUpdate.workspaceId),
+      ]);
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
+      if (role && role !== memberToUpdate.role && allMembersInWorkspace.length === 1) {
+        throw badRequest("Cannot downgrade the only member");
       }
 
-      if (member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      if (role && role !== memberToUpdate.role && allMembersInWorkspace.total === 1) {
-        return c.json({ error: "Cannot downgrade the only member" }, 400);
+      const admins = allMembersInWorkspace.filter((m) => m.role === MemberRole.ADMIN);
+      if (role === MemberRole.MEMBER && memberToUpdate.role === MemberRole.ADMIN && admins.length === 1) {
+        throw badRequest("Cannot downgrade the only admin");
       }
 
       const updateData: { role?: MemberRole; designation?: string } = {};
-      if (role !== undefined) {
-        updateData.role = role;
-      }
-      if (designation !== undefined) {
-        updateData.designation = designation || "";
-      }
+      if (role !== undefined) updateData.role = role;
+      if (designation !== undefined) updateData.designation = designation || "";
+      if (Object.keys(updateData).length === 0) throw badRequest("No changes were provided");
 
-      await databases.updateDocument(
-        DATABASE_ID,
-        MEMBERS_ID,
-        memberId,
-        updateData,
-      );
+      await databases.updateDocument(DATABASE_ID, MEMBERS_ID, memberId, updateData);
 
       const changeDescriptions = [];
       if (role !== undefined && role !== memberToUpdate.role) {
