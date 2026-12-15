@@ -1,21 +1,81 @@
 import { z } from "zod";
 import { Hono } from "hono";
-import { ID, Query } from "node-appwrite";
+import { ID, Query, type Databases } from "node-appwrite";
 import { zValidator } from "@hono/zod-validator";
 import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
 import { createNotification } from "@/features/notifications/server/service";
 import { NotificationType } from "@/features/notifications/types";
 
-import { getMember } from "@/features/members/utils";
+import { Member } from "@/features/members/types";
 import { Project } from "@/features/projects/types";
 
 import { createAdminClient } from "@/lib/appwrite";
 import { sessionMiddleware } from "@/lib/session-middleware";
+import {
+  requireMember,
+  requireMemberInWorkspace,
+  requireProjectInWorkspace,
+  requireWorkspace,
+} from "@/lib/server/access";
+import {
+  getDocumentOrNull,
+  getDocumentsByIds,
+  getUserSummaries,
+  listAllDocuments,
+} from "@/lib/server/documents";
+import { badRequest, notFound } from "@/lib/server/errors";
+import { deleteTaskCascade } from "@/lib/server/cascade";
 import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
 import { Task, TaskStatus } from "../types";
-import { createTaskSchema } from "../schemas";
+import { createTaskSchema, updateTaskSchema } from "../schemas";
+
+/** Load a task and check that the current user may access it (404 / 403). */
+async function loadTaskForUser(databases: Databases, taskId: string, userId: string) {
+  const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
+  if (!task) throw notFound("Story not found");
+  const member = await requireMember(databases, task.workspaceId, userId);
+  return { task, member };
+}
+
+/**
+ * Attach `project` and `assignee` to each task. A story whose project or
+ * assignee no longer exists gets `null` instead of failing the request
+ * (legacy orphans from before BUG-03 was fixed).
+ */
+async function populateTasks(databases: Databases, tasks: Task[]) {
+  if (tasks.length === 0) return [];
+
+  const { users } = await createAdminClient();
+  const [projects, members] = await Promise.all([
+    getDocumentsByIds<Project>(databases, PROJECTS_ID, tasks.map((t) => t.projectId)),
+    getDocumentsByIds<Member>(databases, MEMBERS_ID, tasks.map((t) => t.assigneeId)),
+  ]);
+  const userSummaries = await getUserSummaries(users, members.map((m) => m.userId));
+
+  const projectById = new Map(projects.map((p) => [p.$id, p]));
+  const assigneeById = new Map(
+    members.map((m) => {
+      const summary = userSummaries.get(m.userId) ?? { name: "Unknown user", email: "" };
+      return [m.$id, { ...m, name: summary.name, email: summary.email }];
+    }),
+  );
+
+  return tasks.map((task) => {
+    const project = projectById.get(task.projectId);
+    const assignee = assigneeById.get(task.assigneeId);
+    return {
+      ...task,
+      // Never expose a project/member that belongs to a different workspace.
+      project: project && project.workspaceId === task.workspaceId ? project : null,
+      assignee: assignee && assignee.workspaceId === task.workspaceId ? assignee : null,
+    };
+  });
+}
+
+const isMissingWeightAttribute = (error: unknown) =>
+  (error as { message?: string })?.message?.toLowerCase().includes("weight") ?? false;
 
 const app = new Hono()
   .delete(
@@ -26,27 +86,12 @@ const app = new Hono()
       const databases = c.get("databases");
       const { taskId } = c.req.param();
 
-      const task = await databases.getDocument<Task>(
-        DATABASE_ID,
-        TASKS_ID,
-        taskId,
-      );
+      const { task } = await loadTaskForUser(databases, taskId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId: task.workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      await databases.deleteDocument(
-        DATABASE_ID,
-        TASKS_ID,
-        taskId,
-      );
+      // POT-11: any workspace member may delete a story (unchanged behaviour,
+      // documented in docs/QA_AUDIT_REPORT.md as a product decision).
+      // POT-09: the story's comments and notifications are removed with it.
+      await deleteTaskCascade(databases, task.$id);
 
       await createActivity({
         databases,
@@ -72,7 +117,7 @@ const app = new Hono()
     zValidator(
       "query",
       z.object({
-        workspaceId: z.string(),
+        workspaceId: z.string().min(1),
         projectId: z.string().nullish(),
         assigneeId: z.string().nullish(),
         status: z.nativeEnum(TaskStatus).nullish(),
@@ -82,7 +127,6 @@ const app = new Hono()
       })
     ),
     async (c) => {
-      const { users } = await createAdminClient();
       const databases = c.get("databases");
       const user = c.get("user");
 
@@ -96,45 +140,18 @@ const app = new Hono()
         weight,
       } = c.req.valid("query");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      await requireMember(databases, workspaceId, user.$id);
 
       const query = [
         Query.equal("workspaceId", workspaceId),
         Query.orderDesc("$createdAt")
       ];
 
-      if (projectId) {
-        console.log("projectId: ", projectId);
-        query.push(Query.equal("projectId", projectId));
-      }
-
-      if (status) {
-        console.log("status: ", status);
-        query.push(Query.equal("status", status));
-      }
-
-      if (assigneeId) {
-        console.log("assigneeId: ", assigneeId);
-        query.push(Query.equal("assigneeId", assigneeId));
-      }
-
-      if (dueDate) {
-        console.log("dueDate: ", dueDate);
-        query.push(Query.equal("dueDate", dueDate));
-      }
-
-      if (search) {
-        console.log("search: ", search);
-        query.push(Query.search("name", search));
-      }
+      if (projectId) query.push(Query.equal("projectId", projectId));
+      if (status) query.push(Query.equal("status", status));
+      if (assigneeId) query.push(Query.equal("assigneeId", assigneeId));
+      if (dueDate) query.push(Query.equal("dueDate", dueDate));
+      if (search) query.push(Query.search("name", search));
 
       const hasWeightFilter = !!weight && weight !== "all";
       let weightQueryAdded = false;
@@ -152,81 +169,26 @@ const app = new Hono()
         }
       }
 
-      let tasks;
+      let tasks: Task[];
       try {
-        tasks = await databases.listDocuments<Task>(
-          DATABASE_ID,
-          TASKS_ID,
-          query,
-        );
+        tasks = await listAllDocuments<Task>(databases, TASKS_ID, query);
       } catch (error: unknown) {
         // Fallback for when the 'weight' attribute / index does not exist in Appwrite yet
-        if (weightQueryAdded) {
-          const fallbackQuery = query.slice(0, -1);
-          tasks = await databases.listDocuments<Task>(
-            DATABASE_ID,
-            TASKS_ID,
-            fallbackQuery,
-          );
-
-          if (weight === "unweighted") {
-            tasks.documents = tasks.documents.filter((task) => !task.weight);
-          } else if (weight) {
-            const numWeight = parseInt(weight, 10);
-            tasks.documents = tasks.documents.filter((task) => task.weight === numWeight);
-          }
-          tasks.total = tasks.documents.length;
-        } else {
-          throw error;
+        if (!weightQueryAdded) throw error;
+        tasks = await listAllDocuments<Task>(databases, TASKS_ID, query.slice(0, -1));
+        if (weight === "unweighted") {
+          tasks = tasks.filter((task) => !task.weight);
+        } else if (weight) {
+          const numWeight = parseInt(weight, 10);
+          tasks = tasks.filter((task) => task.weight === numWeight);
         }
       }
 
-
-      const projectIds = tasks.documents.map((task) => task.projectId);
-      const assigneeIds = tasks.documents.map((task) => task.assigneeId);
-
-      const projects = await databases.listDocuments<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectIds.length > 0 ? [Query.contains("$id", projectIds)] : [],
-      );
-
-      const members = await databases.listDocuments(
-        DATABASE_ID,
-        MEMBERS_ID,
-        assigneeIds.length > 0 ? [Query.contains("$id", assigneeIds)] : [],
-      );
-
-      const assignees = await Promise.all(
-        members.documents.map(async (member) => {
-          const user = await users.get(member.userId);
-
-          return {
-            ...member,
-            name: user.name || user.email,
-            email: user.email,
-          }
-        })
-      );
-
-      const populatedTasks = tasks.documents.map((task) => {
-        const project = projects.documents.find(
-          (project) => project.$id === task.projectId,
-        );
-        const assignee = assignees.find(
-          (assignee) => assignee.$id === task.assigneeId,
-        );
-
-        return {
-          ...task,
-          project,
-          assignee,
-        };
-      });
+      const populatedTasks = await populateTasks(databases, tasks);
 
       return c.json({
         data: {
-          ...tasks,
+          total: populatedTasks.length,
           documents: populatedTasks,
         },
       });
@@ -250,15 +212,11 @@ const app = new Hono()
         weight,
       } = c.req.valid("json");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      await requireMember(databases, workspaceId, user.$id);
+      await requireWorkspace(databases, workspaceId);
+      // BUG-01: references must belong to the same workspace.
+      await requireProjectInWorkspace(databases, projectId, workspaceId);
+      const assigneeMember = await requireMemberInWorkspace(databases, assigneeId, workspaceId);
 
       const highestPositionTask = await databases.listDocuments(
         DATABASE_ID,
@@ -286,39 +244,18 @@ const app = new Hono()
         position: newPosition,
       };
 
-      if (description) {
-        documentPayload.description = description;
-      }
+      if (description) documentPayload.description = description;
+      if (weight !== undefined && weight !== null) documentPayload.weight = weight;
 
-      if (weight !== undefined && weight !== null) {
-        documentPayload.weight = weight;
-      }
-
-      let task;
+      let task: Task;
       try {
-        task = await databases.createDocument(
-          DATABASE_ID,
-          TASKS_ID,
-          ID.unique(),
-          documentPayload,
-        );
+        task = await databases.createDocument<Task>(DATABASE_ID, TASKS_ID, ID.unique(), documentPayload);
       } catch (error: unknown) {
-        const errMessage = (error as { message?: string })?.message;
-        console.error("Error creating document in Appwrite:", error);
-        if (documentPayload.weight !== undefined && errMessage?.toLowerCase().includes("weight")) {
-          console.warn("Appwrite Tasks collection is missing the 'weight' attribute! Document will be saved without weight until the attribute is created in Appwrite Console.");
-          delete documentPayload.weight;
-          task = await databases.createDocument(
-            DATABASE_ID,
-            TASKS_ID,
-            ID.unique(),
-            documentPayload,
-          );
-        } else {
-          throw error;
-        }
+        if (documentPayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
+        console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
+        delete documentPayload.weight;
+        task = await databases.createDocument<Task>(DATABASE_ID, TASKS_ID, ID.unique(), documentPayload);
       }
-
 
       await createActivity({
         databases,
@@ -335,30 +272,22 @@ const app = new Hono()
         description: "Task created"
       });
 
-      if (assigneeId) {
-        const assigneeMember = await databases.getDocument(
-          DATABASE_ID,
-          MEMBERS_ID,
-          assigneeId,
-        );
-
-        if (assigneeMember.userId !== user.$id) {
-          await createNotification({
-            databases,
-            recipientId: assigneeMember.userId,
-            workspaceId,
-            projectId,
-            taskId: task.$id,
-            actorId: user.$id,
-            actorName: user.name,
-            type: NotificationType.TASK_ASSIGNED,
-            title: "Task assigned to you",
-            message: `${user.name} assigned "${task.name}" to you.`,
-            entityType: "task",
-            entityId: task.$id,
-            entityName: task.name,
-          });
-        }
+      if (assigneeMember.userId !== user.$id) {
+        await createNotification({
+          databases,
+          recipientId: assigneeMember.userId,
+          workspaceId,
+          projectId,
+          taskId: task.$id,
+          actorId: user.$id,
+          actorName: user.name,
+          type: NotificationType.TASK_ASSIGNED,
+          title: "Task assigned to you",
+          message: `${user.name} assigned "${task.name}" to you.`,
+          entityType: "task",
+          entityId: task.$id,
+          entityName: task.name,
+        });
       }
 
       return c.json({ data: task });
@@ -367,7 +296,7 @@ const app = new Hono()
   .patch(
     "/:taskId",
     sessionMiddleware,
-    zValidator("json", createTaskSchema.partial()),
+    zValidator("json", updateTaskSchema),
     async (c) => {
       const user = c.get("user");
       const databases = c.get("databases");
@@ -379,61 +308,46 @@ const app = new Hono()
         dueDate,
         assigneeId,
         weight,
+        workspaceId,
       } = c.req.valid("json");
       const { taskId } = c.req.param();
 
-      const existingTask = await databases.getDocument<Task>(
-        DATABASE_ID,
-        TASKS_ID,
-        taskId,
-      );
+      const { task: existingTask } = await loadTaskForUser(databases, taskId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId: existingTask.workspaceId,
-        userId: user.$id
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
+      if (workspaceId !== undefined && workspaceId !== existingTask.workspaceId) {
+        throw badRequest("A story cannot be moved to another workspace");
       }
 
-      const updatePayload: Record<string, unknown> = {
-        name,
-        status,
-        projectId,
-        dueDate,
-        assigneeId,
-        description,
-      };
-
-      if (weight !== undefined) {
-        updatePayload.weight = weight;
+      // BUG-01: a PATCH must not introduce cross-workspace references either.
+      if (projectId !== undefined && projectId !== existingTask.projectId) {
+        await requireProjectInWorkspace(databases, projectId, existingTask.workspaceId);
+      }
+      let newAssignee: Member | null = null;
+      if (assigneeId !== undefined && assigneeId !== existingTask.assigneeId) {
+        newAssignee = await requireMemberInWorkspace(databases, assigneeId, existingTask.workspaceId);
       }
 
-      let task;
+      const updatePayload: Record<string, unknown> = {};
+      if (name !== undefined) updatePayload.name = name;
+      if (status !== undefined) updatePayload.status = status;
+      if (projectId !== undefined) updatePayload.projectId = projectId;
+      if (dueDate !== undefined) updatePayload.dueDate = dueDate;
+      if (assigneeId !== undefined) updatePayload.assigneeId = assigneeId;
+      if (description !== undefined) updatePayload.description = description;
+      if (weight !== undefined) updatePayload.weight = weight;
+
+      if (Object.keys(updatePayload).length === 0) {
+        throw badRequest("No changes were provided");
+      }
+
+      let task: Task;
       try {
-        task = await databases.updateDocument<Task>(
-          DATABASE_ID,
-          TASKS_ID,
-          taskId,
-          updatePayload,
-        );
+        task = await databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload);
       } catch (error: unknown) {
-        const errMessage = (error as { message?: string })?.message;
-        console.error("Error updating document in Appwrite:", error);
-        if (updatePayload.weight !== undefined && errMessage?.toLowerCase().includes("weight")) {
-          console.warn("Appwrite Tasks collection is missing the 'weight' attribute! Document will be saved without weight until the attribute is created in Appwrite Console.");
-          delete updatePayload.weight;
-          task = await databases.updateDocument<Task>(
-            DATABASE_ID,
-            TASKS_ID,
-            taskId,
-            updatePayload,
-          );
-        } else {
-          throw error;
-        }
+        if (updatePayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
+        console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
+        delete updatePayload.weight;
+        task = await databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload);
       }
 
       const changeDescriptions = [];
@@ -458,73 +372,28 @@ const app = new Hono()
         description: activityDescription,
         metadata: JSON.stringify({ previousStatus: existingTask.status, newStatus: task.status })
       });
-      console.log("🔔 Notification check:", {
-        oldAssignee: existingTask.assigneeId,
-        newAssignee: task.assigneeId,
-        currentUser: user.$id,
-      });
 
-      if (
-        existingTask.assigneeId !== task.assigneeId &&
-        task.assigneeId
-      ) {
-        const assigneeMember = await databases.getDocument(
-          DATABASE_ID,
-          MEMBERS_ID,
-          task.assigneeId,
-        );
+      const assigneeChanged = existingTask.assigneeId !== task.assigneeId && !!task.assigneeId;
+      const statusChanged = existingTask.status !== task.status && !!task.assigneeId;
 
-        console.log("🔔 Creating assignment notification:", {
-          memberId: task.assigneeId,
-          recipientUserId: assigneeMember.userId,
-          currentUser: user.$id,
-        });
+      if (assigneeChanged || statusChanged) {
+        const recipient =
+          newAssignee ?? (await getDocumentOrNull<Member>(databases, MEMBERS_ID, task.assigneeId));
 
-        if (assigneeMember.userId !== user.$id) {
+        if (recipient && recipient.workspaceId === task.workspaceId && recipient.userId !== user.$id) {
           await createNotification({
             databases,
-            recipientId: assigneeMember.userId,
+            recipientId: recipient.userId,
             workspaceId: task.workspaceId,
             projectId: task.projectId,
             taskId: task.$id,
             actorId: user.$id,
             actorName: user.name,
-            type: NotificationType.TASK_ASSIGNED,
-            title: "Task assigned to you",
-            message: `${user.name} assigned "${task.name}" to you.`,
-            entityType: "task",
-            entityId: task.$id,
-            entityName: task.name,
-          });
-        }
-      } else if (
-        existingTask.status !== task.status &&
-        task.assigneeId
-      ) {
-        const assigneeMember = await databases.getDocument(
-          DATABASE_ID,
-          MEMBERS_ID,
-          task.assigneeId,
-        );
-
-        console.log("🔔 Creating status notification:", {
-          memberId: task.assigneeId,
-          recipientUserId: assigneeMember.userId,
-          currentUser: user.$id,
-        });
-
-        if (assigneeMember.userId !== user.$id) {
-          await createNotification({
-            databases,
-            recipientId: assigneeMember.userId,
-            workspaceId: task.workspaceId,
-            projectId: task.projectId,
-            taskId: task.$id,
-            actorId: user.$id,
-            actorName: user.name,
-            type: NotificationType.TASK_STATUS_CHANGED,
-            title: "Task status changed",
-            message: `${user.name} changed status of "${task.name}" to ${task.status}.`,
+            type: assigneeChanged ? NotificationType.TASK_ASSIGNED : NotificationType.TASK_STATUS_CHANGED,
+            title: assigneeChanged ? "Task assigned to you" : "Task status changed",
+            message: assigneeChanged
+              ? `${user.name} assigned "${task.name}" to you.`
+              : `${user.name} changed status of "${task.name}" to ${task.status}.`,
             entityType: "task",
             entityId: task.$id,
             entityName: task.name,
@@ -541,52 +410,12 @@ const app = new Hono()
     async (c) => {
       const currentUser = c.get("user");
       const databases = c.get("databases");
-      const { users } = await createAdminClient();
       const { taskId } = c.req.param();
 
-      const task = await databases.getDocument<Task>(
-        DATABASE_ID,
-        TASKS_ID,
-        taskId,
-      );
+      const { task } = await loadTaskForUser(databases, taskId, currentUser.$id);
+      const [populated] = await populateTasks(databases, [task]);
 
-      const currentMember = await getMember({
-        databases,
-        workspaceId: task.workspaceId,
-        userId: currentUser.$id,
-      });
-
-      if (!currentMember) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const project = await databases.getDocument<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        task.projectId
-      );
-
-      const member = await databases.getDocument(
-        DATABASE_ID,
-        MEMBERS_ID,
-        task.assigneeId
-      );
-
-      const user = await users.get(member.userId);
-
-      const assignee = {
-        ...member,
-        name: user.name || user.email,
-        email: user.email,
-      };
-
-      return c.json({
-        data: {
-          ...task,
-          project,
-          assignee,
-        },
-      });
+      return c.json({ data: populated });
     }
   )
   .post(
@@ -601,51 +430,32 @@ const app = new Hono()
             status: z.nativeEnum(TaskStatus),
             position: z.number().int().positive().min(1000).max(1_000_000),
           })
-        )
+        ).min(1).max(100)
       })
     ),
     async (c) => {
       const databases = c.get("databases");
       const user = c.get("user");
-      const { tasks } = await c.req.valid("json");
+      const { tasks } = c.req.valid("json");
 
-      const tasksToUpdate = await databases.listDocuments<Task>(
-        DATABASE_ID,
-        TASKS_ID,
-        [Query.contains("$id", tasks.map((task) => task.$id))]
-      );
+      const tasksToUpdate = await getDocumentsByIds<Task>(databases, TASKS_ID, tasks.map((task) => task.$id));
 
-      const workspaceIds = new Set(tasksToUpdate.documents.map(task => task.workspaceId));
+      if (tasksToUpdate.length !== new Set(tasks.map((t) => t.$id)).size) {
+        throw notFound("One or more stories were not found");
+      }
+
+      const workspaceIds = new Set(tasksToUpdate.map(task => task.workspaceId));
       if (workspaceIds.size !== 1) {
-        return c.json({ error: "All tasks must belong to the same workspace" })
+        throw badRequest("All stories must belong to the same workspace");
       }
 
-      const workspaceId = workspaceIds.values().next().value;
-
-      if (!workspaceId) {
-        return c.json({ error: "Workspace ID is required" }, 400);
-      }
-
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const workspaceId = workspaceIds.values().next().value as string;
+      await requireMember(databases, workspaceId, user.$id);
 
       const updatedTasks = await Promise.all(
-        tasks.map(async (task) => {
-          const { $id, status, position } = task;
-          return databases.updateDocument<Task>(
-            DATABASE_ID,
-            TASKS_ID,
-            $id,
-            { status, position }
-          );
-        })
+        tasks.map(({ $id, status, position }) =>
+          databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, $id, { status, position })
+        )
       );
 
       await createActivity({
@@ -663,6 +473,5 @@ const app = new Hono()
       return c.json({ data: updatedTasks });
     }
   )
-
 
 export default app;

@@ -1,5 +1,8 @@
 import { Models } from "node-appwrite";
 
+import type { Member } from "@/features/members/types";
+import type { Project } from "@/features/projects/types";
+
 export enum TaskStatus {
   BACKLOG = "BACKLOG",
   TODO = "TODO",
@@ -28,3 +31,12 @@ export type Task = Models.Document & {
   weight?: number;
 };
 
+
+/**
+ * A task as returned by GET /api/tasks and GET /api/tasks/:id. `project` and
+ * `assignee` are null when the referenced document no longer exists.
+ */
+export type PopulatedTask = Task & {
+  project: Project | null;
+  assignee: (Member & { name: string; email: string }) | null;
+};

@@ -13,7 +13,7 @@ import { Task } from "../types";
 import { useDeleteTask } from "../api/use-delete-task";
 
 interface TaskBreadcrumbsProps {
-  project: Project;
+  project: Project | null;
   task: Task;
 };
 
@@ -45,16 +45,22 @@ export const TaskBreadcrumbs = ({
   return (
     <div className="flex items-center gap-x-2">
       <ConfirmDialog />
-      <ProjectAvatar
-        name={project.name}
-        image={project.imageUrl}
-        className="size-6 lg:size-8"
-      />
-      <Link href={`/workspaces/${workspaceId}/projects/${project.$id}`}>
-        <p className="text-sm lg:text-lg font-semibold text-muted-foreground hover:opacity-75 transition">
-          {project.name}
-        </p>
-      </Link>
+      {project ? (
+        <>
+          <ProjectAvatar
+            name={project.name}
+            image={project.imageUrl}
+            className="size-6 lg:size-8"
+          />
+          <Link href={`/workspaces/${workspaceId}/projects/${project.$id}`}>
+            <p className="text-sm lg:text-lg font-semibold text-muted-foreground hover:opacity-75 transition">
+              {project.name}
+            </p>
+          </Link>
+        </>
+      ) : (
+        <p className="text-sm lg:text-lg font-semibold text-muted-foreground">No project</p>
+      )}
       <ChevronRightIcon className="size-4 lg:size-5 text-muted-foreground" />
       <p className="text-sm lg:text-lg font-semibold">
         {task.name}

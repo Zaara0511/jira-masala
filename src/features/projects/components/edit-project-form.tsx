@@ -8,6 +8,9 @@ import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeftIcon, ImageIcon } from "lucide-react";
 
+import { toast } from "sonner";
+import { checkImageFile } from "@/lib/image-upload";
+import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -87,6 +90,12 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const problem = checkImageFile(file);
+      if (problem) {
+        toast.error(problem);
+        e.target.value = "";
+        return;
+      }
       form.setValue("image", file);
     }
   };
@@ -162,12 +171,12 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
                         <div className="flex flex-col">
                           <p className="text-sm">Project Icon</p>
                           <p className="text-sm text-muted-foreground">
-                            JPG, PNG, SVG or JPEG, max 1mb
+                            PNG, JPEG, GIF or WebP, max 1 MB
                           </p>
                           <input
                             className="hidden"
                             type="file"
-                            accept=".jpg, .png, .jpeg, .svg"
+                            accept={IMAGE_ACCEPT}
                             ref={inputRef}
                             onChange={handleImageChange}
                             disabled={isPending}

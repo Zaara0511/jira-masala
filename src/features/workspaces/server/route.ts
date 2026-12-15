@@ -6,13 +6,18 @@ import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
 import { endOfMonth, startOfMonth, subMonths } from "date-fns";
 
-import { MemberRole } from "@/features/members/types";
+import { Member, MemberRole } from "@/features/members/types";
 import { TaskStatus } from "@/features/tasks/types";
 import { getMember } from "@/features/members/utils";
 
 import { generateInviteCode } from "@/lib/utils";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { DATABASE_ID, IMAGES_BUCKET_ID, MEMBERS_ID, TASKS_ID, WORKSPACES_ID } from "@/config";
+import { requireAdmin, requireMember } from "@/lib/server/access";
+import { deleteWorkspaceCascade } from "@/lib/server/cascade";
+import { getDocumentOrNull, getDocumentsByIds, listAllDocuments } from "@/lib/server/documents";
+import { badRequest, notFound } from "@/lib/server/errors";
+import { resolveImageField } from "@/lib/server/uploads";
+import { DATABASE_ID, MEMBERS_ID, TASKS_ID, WORKSPACES_ID } from "@/config";
 
 import { Workspace } from "../types";
 import { createWorkspaceSchema, updateWorkspaceSchema } from "../schemas";
@@ -22,28 +27,19 @@ const app = new Hono()
     const user = c.get("user");
     const databases = c.get("databases");
 
-    const members = await databases.listDocuments(
-      DATABASE_ID,
-      MEMBERS_ID,
-      [Query.equal("userId", user.$id)]
-    );
+    const members = await listAllDocuments<Member>(databases, MEMBERS_ID, [
+      Query.equal("userId", user.$id),
+    ]);
 
-    if (members.total === 0) {
-      return c.json({ data: { documents: [], total: 0 } });
+    if (members.length === 0) {
+      return c.json({ data: { documents: [] as Workspace[], total: 0 } });
     }
 
-    const workspaceIds = members.documents.map((member) => member.workspaceId);
+    const workspaces = (
+      await getDocumentsByIds<Workspace>(databases, WORKSPACES_ID, members.map((m) => m.workspaceId))
+    ).sort((a, b) => b.$createdAt.localeCompare(a.$createdAt));
 
-    const workspaces = await databases.listDocuments(
-      DATABASE_ID,
-      WORKSPACES_ID,
-      [
-        Query.orderDesc("$createdAt"),
-        Query.contains("$id", workspaceIds)
-      ],
-    );
-
-    return c.json({ data: workspaces });
+    return c.json({ data: { documents: workspaces, total: workspaces.length } });
   })
   .get(
     "/:workspaceId",
@@ -53,21 +49,10 @@ const app = new Hono()
       const databases = c.get("databases");
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      await requireMember(databases, workspaceId, user.$id);
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      if (!workspace) throw notFound("Workspace not found");
 
       return c.json({ data: workspace });
     }
@@ -79,11 +64,8 @@ const app = new Hono()
       const databases = c.get("databases");
       const { workspaceId } = c.req.param();
 
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      if (!workspace) throw notFound("Workspace not found");
 
       return c.json({
         data: {
@@ -96,8 +78,10 @@ const app = new Hono()
   )
   .post(
     "/",
-    zValidator("form", createWorkspaceSchema),
+    // BUG-33: authenticate before validating, so signed-out callers get a
+    // 401 and never see the request schema.
     sessionMiddleware,
+    zValidator("form", createWorkspaceSchema),
     async (c) => {
       const databases = c.get("databases");
       const storage = c.get("storage");
@@ -105,26 +89,17 @@ const app = new Hono()
 
       const { name, image } = c.req.valid("form");
 
-      let uploadedImageUrl: string | undefined;
+      // BUG-16: validated, re-typed upload or a URL from our own bucket only.
+      const imageUrl = await resolveImageField(storage, image);
 
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      }
-
-      const workspace = await databases.createDocument(
+      const workspace = await databases.createDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         ID.unique(),
         {
           name,
           userId: user.$id,
-          imageUrl: uploadedImageUrl,
+          imageUrl: imageUrl || undefined,
           inviteCode: generateInviteCode(6),
         },
       );
@@ -169,38 +144,21 @@ const app = new Hono()
       const { workspaceId } = c.req.param();
       const { name, image } = c.req.valid("form");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const member = await requireMember(databases, workspaceId, user.$id);
+      requireAdmin(member, "edit workspace settings");
 
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const imageUrl = await resolveImageField(storage, image);
 
-      let uploadedImageUrl: string | undefined;
+      const update: Record<string, unknown> = {};
+      if (name !== undefined) update.name = name;
+      if (imageUrl !== undefined) update.imageUrl = imageUrl;
+      if (Object.keys(update).length === 0) throw badRequest("No changes were provided");
 
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      } else {
-        uploadedImageUrl = image;
-      }
-
-      const workspace = await databases.updateDocument(
+      const workspace = await databases.updateDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         workspaceId,
-        {
-          name,
-          imageUrl: uploadedImageUrl
-        }
+        update,
       );
 
       await createActivity({
@@ -225,39 +183,24 @@ const app = new Hono()
     sessionMiddleware,
     async (c) => {
       const databases = c.get("databases");
+      const storage = c.get("storage");
       const user = c.get("user");
 
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
+      const member = await requireMember(databases, workspaceId, user.$id);
+      requireAdmin(member, "delete the workspace");
+
+      // May be null when a previous attempt failed after deleting the
+      // workspace document; the cascade then just finishes the cleanup.
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+
+      // BUG-02: delete everything that belongs to the workspace. No activity
+      // entry is written afterwards, as it would be orphaned immediately.
+      await deleteWorkspaceCascade(databases, storage, {
         workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      // TODO: Delete members, projects, and tasks
-
-      await databases.deleteDocument(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
-
-      await createActivity({
-        databases,
-        workspaceId,
-        userId: user.$id,
-        userName: user.name,
-        userEmail: user.email,
-        eventCategory: EventCategory.WORKSPACES,
-        action: EventAction.DELETED,
-        entityType: "workspace",
-        entityId: workspaceId,
-        description: "Workspace deleted"
+        adminMemberId: member.$id,
+        imageUrl: workspace?.imageUrl,
       });
 
       return c.json({ data: { $id: workspaceId } });
@@ -272,17 +215,10 @@ const app = new Hono()
 
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const member = await requireMember(databases, workspaceId, user.$id);
+      requireAdmin(member, "reset the invite link");
 
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const workspace = await databases.updateDocument(
+      const workspace = await databases.updateDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         workspaceId,
@@ -310,13 +246,16 @@ const app = new Hono()
   .post(
     "/:workspaceId/join",
     sessionMiddleware,
-    zValidator("json", z.object({ code: z.string() })),
+    zValidator("json", z.object({ code: z.string().min(1) })),
     async (c) => {
       const { workspaceId } = c.req.param();
       const { code } = c.req.valid("json");
 
       const databases = c.get("databases");
       const user = c.get("user");
+
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      if (!workspace) throw notFound("Workspace not found");
 
       const member = await getMember({
         databases,
@@ -327,12 +266,6 @@ const app = new Hono()
       if (member) {
         return c.json({ error: "Already a member" }, 400);
       }
-
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId
-      );
 
       if (workspace.inviteCode !== code) {
         return c.json({ error: "Invalid invite code" }, 400);

@@ -1,0 +1,120 @@
+import "server-only";
+
+import { Query, type Databases, type Storage } from "node-appwrite";
+
+import {
+  ACTIVITIES_ID,
+  COMMENTS_ID,
+  DATABASE_ID,
+  IMAGES_BUCKET_ID,
+  MEMBERS_ID,
+  NOTIFICATIONS_ID,
+  PROJECTS_ID,
+  TASKS_ID,
+  WORKSPACES_ID,
+} from "@/config";
+
+import { deleteAllDocuments, listAllDocuments } from "./documents";
+import { isAppwriteNotFound } from "./errors";
+import { extractBucketFileId } from "./uploads";
+
+/**
+ * Safe deletion strategy (BUG-02, BUG-03, POT-09).
+ *
+ * Appwrite (node-appwrite 14) offers no multi-document transactions, so every
+ * cascade deletes children first and the parent last:
+ *
+ *   - If a step fails, the parent still exists and the caller keeps the
+ *     permission to retry; a retry resumes where it stopped (404s from
+ *     already-deleted documents are ignored).
+ *   - Each child collection is re-listed until empty, so documents created
+ *     concurrently while the cascade runs are removed too.
+ *   - Readers tolerate a missing parent (lists show "no project" rather
+ *     than crashing), so a partially finished cascade is never fatal.
+ */
+
+async function deleteDocumentIfExists(databases: Databases, collectionId: string, id: string) {
+  try {
+    await databases.deleteDocument(DATABASE_ID, collectionId, id);
+  } catch (error) {
+    if (!isAppwriteNotFound(error)) throw error;
+  }
+}
+
+async function deleteFileIfOurs(storage: Storage | undefined, imageUrl: unknown) {
+  if (!storage) return;
+  const fileId = extractBucketFileId(imageUrl);
+  if (!fileId) return;
+  try {
+    await storage.deleteFile(IMAGES_BUCKET_ID, fileId);
+  } catch (error) {
+    // A missing file or a file we may not delete must not block the cascade.
+    console.warn("[cascade] Could not delete image file", fileId, error);
+  }
+}
+
+/** Delete one story with its comments and notifications. */
+export async function deleteTaskCascade(databases: Databases, taskId: string) {
+  await deleteAllDocuments(databases, COMMENTS_ID, [Query.equal("taskId", taskId)]);
+  await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("taskId", taskId)]);
+  await deleteDocumentIfExists(databases, TASKS_ID, taskId);
+}
+
+/** Delete every story of a project, then the project itself. */
+export async function deleteProjectCascade(
+  databases: Databases,
+  project: { $id: string; imageUrl?: string },
+  storage?: Storage,
+) {
+  const projectId = project.$id;
+  await deleteAllDocuments(databases, COMMENTS_ID, [Query.equal("projectId", projectId)]);
+  await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("projectId", projectId)]);
+  await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
+  await deleteDocumentIfExists(databases, PROJECTS_ID, projectId);
+  // Final sweep: a story created between the task pass and the project delete.
+  await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
+  await deleteFileIfOurs(storage, project.imageUrl);
+}
+
+/**
+ * Delete a workspace and everything that belongs to it.
+ *
+ * Order: other members first (stops their writes), then comments,
+ * notifications, stories, projects and activity entries, then the workspace
+ * document, and the caller's own membership last so a failed run can always
+ * be retried by the same admin.
+ */
+export async function deleteWorkspaceCascade(
+  databases: Databases,
+  storage: Storage | undefined,
+  input: { workspaceId: string; adminMemberId: string; imageUrl?: string },
+) {
+  const { workspaceId, adminMemberId } = input;
+  const byWorkspace = [Query.equal("workspaceId", workspaceId)];
+
+  await deleteAllDocuments(databases, MEMBERS_ID, [...byWorkspace, Query.notEqual("$id", adminMemberId)]);
+
+  const projects = await listAllDocuments<{ $id: string; imageUrl?: string } & import("node-appwrite").Models.Document>(
+    databases,
+    PROJECTS_ID,
+    byWorkspace,
+  );
+
+  await deleteAllDocuments(databases, COMMENTS_ID, byWorkspace);
+  await deleteAllDocuments(databases, NOTIFICATIONS_ID, byWorkspace);
+  await deleteAllDocuments(databases, TASKS_ID, byWorkspace);
+  await deleteAllDocuments(databases, PROJECTS_ID, byWorkspace);
+  await deleteAllDocuments(databases, ACTIVITIES_ID, byWorkspace);
+
+  for (const project of projects) {
+    await deleteFileIfOurs(storage, project.imageUrl);
+  }
+
+  await deleteDocumentIfExists(databases, WORKSPACES_ID, workspaceId);
+  await deleteFileIfOurs(storage, input.imageUrl);
+
+  // Final sweep for anything written concurrently, then the admin's membership.
+  await deleteAllDocuments(databases, TASKS_ID, byWorkspace);
+  await deleteAllDocuments(databases, PROJECTS_ID, byWorkspace);
+  await deleteAllDocuments(databases, MEMBERS_ID, byWorkspace);
+}

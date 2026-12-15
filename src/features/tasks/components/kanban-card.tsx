@@ -9,13 +9,14 @@ import { TaskDate } from "./task-date";
 import { TaskActions } from "./task-actions";
 import { TaskWeightBadge } from "./task-weight-badge";
 
-import { Task } from "../types";
+import { PopulatedTask, Task } from "../types";
 
 interface KanbanCardProps {
   task: Task;
 };
 
-export const KanbanCard = ({ task }: KanbanCardProps) => {
+export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
+  const task = rawTask as PopulatedTask;
   return (
     <div className="bg-white p-2.5 mb-1.5 rounded shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-x-2">
@@ -27,7 +28,7 @@ export const KanbanCard = ({ task }: KanbanCardProps) => {
       <DottedSeparator />
       <div className="flex items-center gap-x-1.5">
         <MemberAvatar
-          name={task.assignee.name}
+          name={task.assignee?.name ?? "Unassigned"}
           fallbackClassName="text-[10px]"
         />
         <div className="size-1 rounded-full bg-neutral-300" />
@@ -36,11 +37,11 @@ export const KanbanCard = ({ task }: KanbanCardProps) => {
       <div className="flex items-center justify-between gap-x-2">
         <div className="flex items-center gap-x-1.5 min-w-0">
           <ProjectAvatar
-            name={task.project.name}
-            image={task.project.imageUrl}
+            name={task.project?.name ?? "No project"}
+            image={task.project?.imageUrl}
             fallbackClassName="text-[10px]"
           />
-          <span className="text-xs font-medium truncate">{task.project.name}</span>
+          <span className="text-xs font-medium truncate">{task.project?.name ?? "No project"}</span>
         </div>
         {task.weight ? (
           <TaskWeightBadge weight={task.weight} className="shrink-0" />

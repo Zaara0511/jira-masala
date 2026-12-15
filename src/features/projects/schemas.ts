@@ -1,20 +1,30 @@
 import { z } from "zod";
 
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1, "Required"),
-  image: z.union([
+import { MAX_PROJECT_NAME } from "@/lib/limits";
+
+const imageField = z
+  .union([
     z.instanceof(File),
-    z.string().transform((value) => value === "" ? undefined : value),
+    z.string().transform((value) => (value === "" ? "" : value)),
   ])
-  .optional(),
-  workspaceId: z.string(),
+  .optional();
+
+export const createProjectSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Required")
+    .max(MAX_PROJECT_NAME, `Must be ${MAX_PROJECT_NAME} characters or fewer`),
+  image: imageField,
+  workspaceId: z.string().min(1, "Required"),
 });
 
 export const updateProjectSchema = z.object({
-  name: z.string().trim().min(1, "Minimum 1 character required").optional(),
-  image: z.union([
-    z.instanceof(File),
-    z.string().transform((value) => value === "" ? undefined : value),
-  ])
-  .optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Required")
+    .max(MAX_PROJECT_NAME, `Must be ${MAX_PROJECT_NAME} characters or fewer`)
+    .optional(),
+  image: imageField,
 });

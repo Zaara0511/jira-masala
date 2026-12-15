@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Hono } from "hono";
-import { ID, Query } from "node-appwrite";
+import { ID, Query, type Databases } from "node-appwrite";
 import { zValidator } from "@hono/zod-validator";
 import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
@@ -10,12 +10,25 @@ import { TaskStatus } from "@/features/tasks/types";
 import { getMember } from "@/features/members/utils";
 import { analyzeProjectHealth } from "@/features/ai/server/project-health";
 
-import { DATABASE_ID, IMAGES_BUCKET_ID, PROJECTS_ID, TASKS_ID } from "@/config";
+import { DATABASE_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 import { sessionMiddleware } from "@/lib/session-middleware";
+import { requireMember, requireWorkspace } from "@/lib/server/access";
+import { deleteProjectCascade } from "@/lib/server/cascade";
+import { getDocumentOrNull, listAllDocuments } from "@/lib/server/documents";
+import { badRequest, notFound } from "@/lib/server/errors";
+import { resolveImageField } from "@/lib/server/uploads";
 
 import { createProjectSchema, updateProjectSchema } from "../schemas";
 
 import { Project } from "../types";
+
+/** Load a project and check the current user is a member of its workspace. */
+async function loadProjectForUser(databases: Databases, projectId: string, userId: string) {
+  const project = await getDocumentOrNull<Project>(databases, PROJECTS_ID, projectId);
+  if (!project) throw notFound("Project not found");
+  const member = await requireMember(databases, project.workspaceId, userId);
+  return { project, member };
+}
 
 const app = new Hono()
   .post(
@@ -29,37 +42,19 @@ const app = new Hono()
 
       const { name, image, workspaceId } = c.req.valid("form");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id
-      });
+      await requireMember(databases, workspaceId, user.$id);
+      await requireWorkspace(databases, workspaceId);
 
-      if (!member) {
-        return c.json({ error: "Unathorized" }, 401);
-      }
+      // BUG-16: validated upload, or a URL from our own bucket only.
+      const imageUrl = await resolveImageField(storage, image);
 
-      let uploadedImageUrl: string | undefined;
-
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      } else {
-        uploadedImageUrl = image;
-      }
-
-      const project = await databases.createDocument(
+      const project = await databases.createDocument<Project>(
         DATABASE_ID,
         PROJECTS_ID,
         ID.unique(),
         {
           name,
-          imageUrl: uploadedImageUrl ?? "",
+          imageUrl: imageUrl ?? "",
           workspaceId
         },
       );
@@ -85,37 +80,21 @@ const app = new Hono()
   .get(
     "/",
     sessionMiddleware,
-    zValidator("query", z.object({ workspaceId: z.string() })),
+    zValidator("query", z.object({ workspaceId: z.string().min(1) })),
     async (c) => {
       const user = c.get("user");
       const databases = c.get("databases");
 
       const { workspaceId } = c.req.valid("query");
 
-      if (!workspaceId) {
-        return c.json({ error: "Missing workspaceId" }, 400);
-      }
+      await requireMember(databases, workspaceId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const projects = await listAllDocuments<Project>(databases, PROJECTS_ID, [
+        Query.equal("workspaceId", workspaceId),
+        Query.orderDesc("$createdAt"),
+      ]);
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const projects = await databases.listDocuments<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.orderDesc("$createdAt"),
-        ],
-      );
-
-      return c.json({ data: projects });
+      return c.json({ data: { documents: projects, total: projects.length } });
     }
   )
   .get(
@@ -126,21 +105,7 @@ const app = new Hono()
       const databases = c.get("databases");
       const { projectId } = c.req.param();
 
-      const project = await databases.getDocument<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId,
-      );
-
-      const member = await getMember({
-        databases,
-        workspaceId: project.workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const { project } = await loadProjectForUser(databases, projectId, user.$id);
 
       return c.json({ data: project });
     }
@@ -157,44 +122,20 @@ const app = new Hono()
       const { projectId } = c.req.param();
       const { name, image } = c.req.valid("form");
 
-      const existingProject = await databases.getDocument<Project>(
+      const { project: existingProject } = await loadProjectForUser(databases, projectId, user.$id);
+
+      const imageUrl = await resolveImageField(storage, image);
+
+      const update: Record<string, unknown> = {};
+      if (name !== undefined) update.name = name;
+      if (imageUrl !== undefined) update.imageUrl = imageUrl;
+      if (Object.keys(update).length === 0) throw badRequest("No changes were provided");
+
+      const project = await databases.updateDocument<Project>(
         DATABASE_ID,
         PROJECTS_ID,
         projectId,
-      );
-
-      const member = await getMember({
-        databases,
-        workspaceId: existingProject.workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      let uploadedImageUrl: string | undefined;
-
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      } else {
-        uploadedImageUrl = image;
-      }
-
-      const project = await databases.updateDocument(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId,
-        {
-          name,
-          imageUrl: uploadedImageUrl
-        }
+        update,
       );
 
       await createActivity({
@@ -220,33 +161,16 @@ const app = new Hono()
     sessionMiddleware,
     async (c) => {
       const databases = c.get("databases");
+      const storage = c.get("storage");
       const user = c.get("user");
 
       const { projectId } = c.req.param();
 
-      const existingProject = await databases.getDocument<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId,
-      );
+      const { project: existingProject } = await loadProjectForUser(databases, projectId, user.$id);
 
-      const member = await getMember({
-        databases,
-        workspaceId: existingProject.workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      // TODO: Delete tasks
-
-      await databases.deleteDocument(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId,
-      );
+      // BUG-03: delete the project's stories (and their comments and
+      // notifications) before the project itself.
+      await deleteProjectCascade(databases, existingProject, storage);
 
       await createActivity({
         databases,
@@ -493,43 +417,6 @@ const app = new Hono()
         console.error("Failed to analyze project health:", error);
         return c.json({ error: "Failed to analyze project health" }, 500);
       }
-    }
-  )
-  .get(
-    "/:projectId/health",
-    sessionMiddleware,
-    async (c) => {
-      const databases = c.get("databases");
-      const user = c.get("user");
-      const { projectId } = c.req.param();
-
-      const project = await databases.getDocument<Project>(
-        DATABASE_ID,
-        PROJECTS_ID,
-        projectId
-      );
-
-      const member = await getMember({
-        databases,
-        workspaceId: project.workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const { analyzeProjectHealth } = await import(
-        "@/features/ai/server/project-health"
-      );
-
-      const healthResult = await analyzeProjectHealth(
-        databases,
-        project.workspaceId,
-        projectId,
-      );
-
-      return c.json({ data: healthResult });
     }
   )
 

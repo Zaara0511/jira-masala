@@ -14,7 +14,7 @@ import { TaskDate } from "./task-date";
 import { TaskActions } from "./task-actions";
 import { TaskWeightBadge } from "./task-weight-badge";
 
-import { Task } from "../types";
+import { PopulatedTask, Task } from "../types";
 
 
 export const columns: ColumnDef<Task>[] = [
@@ -51,16 +51,16 @@ export const columns: ColumnDef<Task>[] = [
       )
     },
     cell: ({ row }) => {
-      const project = row.original.project;
+      const project = (row.original as PopulatedTask).project;
 
       return (
         <div className="flex items-center gap-x-2 text-sm font-medium">
           <ProjectAvatar
             className="size-6"
-            name={project.name}
-            image={project.imageUrl}
+            name={project?.name ?? "No project"}
+            image={project?.imageUrl}
           />
-          <p className="line-clamp-1">{project.name}</p>
+          <p className="line-clamp-1">{project?.name ?? "No project"}</p>
         </div>
       )
     }
@@ -79,16 +79,16 @@ export const columns: ColumnDef<Task>[] = [
       )
     },
     cell: ({ row }) => {
-      const assignee = row.original.assignee;
+      const assignee = (row.original as PopulatedTask).assignee;
 
       return (
         <div className="flex items-center gap-x-2 text-sm font-medium">
           <MemberAvatar
             className="size-6"
             fallbackClassName="text-xs"
-            name={assignee.name}
+            name={assignee?.name ?? "Unassigned"}
           />
-          <p className="line-clamp-1">{assignee.name}</p>
+          <p className="line-clamp-1">{assignee?.name ?? "Unassigned"}</p>
         </div>
       )
     }

@@ -12,7 +12,8 @@ import {
   type Users as UsersType,
 } from "node-appwrite";
 
-import { getCookie } from "hono/cookie";
+import { AppwriteException } from "node-appwrite";
+import { deleteCookie, getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 
 import { AUTH_COOKIE } from "@/features/auth/constants";
@@ -45,7 +46,17 @@ export const sessionMiddleware = createMiddleware<AdditionalContext>(
     const databases = new Databases(client);
     const storage = new Storage(client);
 
-    const user = await account.get();
+    let user: Models.User<Models.Preferences>;
+    try {
+      user = await account.get();
+    } catch (error) {
+      // An expired or revoked session is a 401, not a 500 (BUG-08).
+      if (error instanceof AppwriteException && (error.code === 401 || error.code === 403)) {
+        deleteCookie(c, AUTH_COOKIE, { path: "/" });
+        return c.json({ error: "Unauthorized" }, 401);
+      }
+      throw error;
+    }
 
     c.set("account", account);
     c.set("databases", databases);
