@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect } from "react";
 import { useQueryState } from "nuqs";
 import { Loader, PlusIcon } from "lucide-react";
@@ -16,8 +17,16 @@ import { DataFilters } from "./data-filters";
 
 import { columns } from "./columns";
 import { DataTable } from "./data-table";
-import { DataKanban } from "./data-kanban";
-import { DataCalendar } from "./data-calendar";
+
+// Kanban (drag and drop) and Calendar (react-big-calendar) are only
+// downloaded when their tab is opened; the table view does not need them.
+const ViewLoading = () => (
+  <div className="flex h-[200px] w-full items-center justify-center rounded-lg border" role="status" aria-label="Loading view">
+    <Loader className="size-5 animate-spin text-muted-foreground" aria-hidden />
+  </div>
+);
+const DataKanban = dynamic(() => import("./data-kanban").then((m) => m.DataKanban), { ssr: false, loading: ViewLoading });
+const DataCalendar = dynamic(() => import("./data-calendar").then((m) => m.DataCalendar), { ssr: false, loading: ViewLoading });
 
 import { TaskStatus } from "../types";
 import { useGetTasks } from "../api/use-get-tasks";
