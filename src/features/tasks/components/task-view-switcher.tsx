@@ -7,6 +7,7 @@ import { Loader, PlusIcon } from "lucide-react";
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
+import { InlineError } from "@/components/inline-state";
 import { Button } from "@/components/ui/button";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -63,7 +64,9 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
 
   const { 
     data: tasks, 
-    isLoading: isLoadingTasks
+    isLoading: isLoadingTasks,
+    isError: isTasksError,
+    refetch: refetchTasks,
   } = useGetTasks({
     workspaceId,
     projectId: paramProjectId || projectId,
@@ -123,9 +126,11 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
           <DataFilters hideProjectFilter={hideProjectFilter} />
         <DottedSeparator className="my-4" />
         {isLoadingTasks ? (
-          <div className="w-full border rounded-lg h-[200px] flex flex-col items-center justify-center">
-            <Loader className="size-5 animate-spin text-muted-foreground" />
+          <div className="w-full border rounded-lg h-[200px] flex flex-col items-center justify-center" role="status" aria-label="Loading stories">
+            <Loader className="size-5 animate-spin text-muted-foreground" aria-hidden />
           </div>
+        ) : isTasksError ? (
+          <InlineError message="Stories could not be loaded." onRetry={() => refetchTasks()} />
         ) : (
           <>
             <TabsContent value="table" className="mt-0">

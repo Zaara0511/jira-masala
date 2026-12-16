@@ -14,11 +14,12 @@ import { notificationHref } from "@/features/notifications/utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/page-loader";
+import { InlineError } from "@/components/inline-state";
 
 const NotificationsPage = () => {
   const workspaceId = useWorkspaceId();
 
-  const { data: notificationsData, isLoading } = useGetNotifications({ workspaceId });
+  const { data: notificationsData, isLoading, isError, refetch } = useGetNotifications({ workspaceId });
   const { mutate: markRead } = useMarkNotificationRead();
   const { mutate: markAllRead, isPending: isMarkingAll } = useMarkAllNotificationsRead();
 
@@ -39,6 +40,10 @@ const NotificationsPage = () => {
     return <PageLoader />;
   }
 
+  if (isError) {
+    return <InlineError className="mx-auto max-w-4xl" message="Notifications could not be loaded." onRetry={() => refetch()} />;
+  }
+
   return (
     <div className="w-full h-full max-w-4xl mx-auto flex flex-col gap-y-4">
       <Card className="border-none shadow-none">
@@ -47,7 +52,7 @@ const NotificationsPage = () => {
             <Bell className="w-5 h-5" />
             Notifications
             {unreadCount > 0 && (
-              <span className="bg-red-500 text-white text-xs px-2 py-0.5 rounded-full ml-2">
+              <span className="bg-destructive text-destructive-foreground text-xs px-2 py-0.5 rounded-full ml-2">
                 {unreadCount} new
               </span>
             )}
@@ -65,8 +70,8 @@ const NotificationsPage = () => {
         </CardHeader>
         <CardContent className="p-7 pt-0">
           {notifications.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 text-neutral-500">
-              <Bell className="w-12 h-12 mb-4 opacity-20" />
+            <div className="flex flex-col items-center justify-center py-10 text-muted-foreground">
+              <Bell className="w-12 h-12 mb-4 opacity-20" aria-hidden />
               <p>You have no notifications in this workspace.</p>
             </div>
           ) : (
@@ -90,18 +95,19 @@ const NotificationsPage = () => {
                     className={`flex items-start gap-x-4 p-4 rounded-lg border transition hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       href ? "cursor-pointer" : ""
                     } ${
-                      isUnread ? "bg-blue-50/30 border-blue-100" : "bg-white border-neutral-100"
+                      isUnread ? "bg-primary/5 border-primary/20" : "bg-card border-border"
                     }`}
                   >
-                    <div className={`p-2 rounded-full ${isUnread ? "bg-blue-100 text-blue-600" : "bg-neutral-100 text-neutral-500"}`}>
-                      <Icon className="w-4 h-4" />
+                    <div className={`p-2 rounded-full ${isUnread ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                      <Icon className="w-4 h-4" aria-hidden />
                     </div>
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex items-center justify-between">
-                        <p className={`text-sm ${isUnread ? "font-semibold text-neutral-900" : "font-medium text-neutral-700"}`}>
+                        <p className={`text-sm ${isUnread ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}>
+                          {isUnread && <span className="sr-only">Unread: </span>}
                           {notification.title}
                         </p>
-                        <p className="text-xs text-neutral-400">
+                        <p className="text-xs text-muted-foreground">
                           {formatDistanceToNow(new Date(notification.$createdAt), { addSuffix: true })}
                         </p>
                       </div>

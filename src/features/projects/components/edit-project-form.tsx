@@ -34,11 +34,13 @@ import { useUpdateProject } from "../api/use-update-project";
 import { useDeleteProject } from "../api/use-delete-project";
 
 interface EditProjectFormProps {
+  /** Only workspace admins may delete a project (enforced by the API). */
+  canDelete?: boolean;
   onCancel?: () => void;
   initialValues: Project;
 };
 
-export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProps) => {
+export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: EditProjectFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateProject();
   const {
@@ -241,7 +243,8 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
         </CardContent>
       </Card>
 
-      <Card className="w-ful h-full border-none shadow-none">
+      {canDelete ? (
+      <Card className="w-full h-full border-none shadow-none">
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Danger Zone</h3>
@@ -262,6 +265,9 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
           </div>
         </CardContent>
       </Card>
+      ) : (
+        <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">Only workspace admins can delete a project.</p>
+      )}
     </div>
   );
 };

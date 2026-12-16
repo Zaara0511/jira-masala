@@ -16,7 +16,7 @@ export const WorkspaceIdJoinClient = () => {
   }
 
   if (!initialValues) {
-    return <PageError message="Project not found" />
+    return <PageError message="This invite link is invalid or has expired. Ask a workspace admin for a new one." />
   }
 
   return (

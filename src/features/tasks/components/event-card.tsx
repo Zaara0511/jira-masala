@@ -7,7 +7,7 @@ import { MemberAvatar } from "@/features/members/components/member-avatar";
 import { ProjectAvatar } from "@/features/projects/components/project-avatar";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
-import { cn } from "@/lib/utils";
+import { cn, snakeCaseToTitleCase } from "@/lib/utils";
 
 import { TaskStatus } from "../types";
 
@@ -38,7 +38,7 @@ export const EventCard = ({
   const router = useRouter();
 
   const onClick = (
-    e: React.MouseEvent<HTMLDivElement>
+    e: React.MouseEvent<HTMLButtonElement>
   ) => {
     e.stopPropagation();
 
@@ -47,22 +47,25 @@ export const EventCard = ({
 
   return (
     <div className="px-2 min-w-0">
-      <div onClick={onClick} className={cn(
-        "p-1.5 text-xs bg-white text-primary border rounded-md border-l-4 flex flex-col gap-y-1.5 cursor-pointer hover:opacity-75 transition",
+      <button type="button" onClick={onClick} className={cn(
+        "w-full text-left p-1.5 text-xs bg-card text-card-foreground border rounded-md border-l-4 flex flex-col gap-y-1.5 cursor-pointer hover:opacity-75 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         statusColorMap[status]
       )}>
-        <p className="truncate" title={title}>{title}</p>
+        <p className="truncate w-full" title={title}>
+          {title}
+          <span className="sr-only">, {snakeCaseToTitleCase(status)}</span>
+        </p>
         <div className="flex items-center gap-x-1">
           <MemberAvatar
             name={assignee?.name ?? "Unassigned"}
           />
-          <div className="size-1 rounded-full bg-neutral-300" />
+          <div className="size-1 rounded-full bg-border" aria-hidden />
           <ProjectAvatar
             name={project?.name ?? "No project"}
             image={project?.imageUrl}
           />
         </div>
-      </div>
+      </button>
     </div>
   );
 };

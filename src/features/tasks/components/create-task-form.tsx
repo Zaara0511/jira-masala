@@ -202,7 +202,7 @@ Only propose the story so the form can be auto-filled.`,
 
       <CardContent className="p-7 pt-0 flex flex-col gap-y-8">
         {/* AI Assistant Section */}
-        <section className="bg-white dark:bg-neutral-950 p-5 rounded-xl border shadow-sm">
+        <section className="bg-card p-5 rounded-xl border shadow-sm">
           <div className="flex items-center gap-2 mb-1.5">
             <Sparkles className="w-4 h-4 text-indigo-500" />
             <span className="font-medium text-sm">Generate with AI</span>
@@ -239,7 +239,7 @@ Only propose the story so the form can be auto-filled.`,
               <h3 className="font-medium text-sm mb-1.5">Story information</h3>
               <p className="text-xs text-muted-foreground mb-5">Define what this story is about.</p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white dark:bg-neutral-950 p-5 rounded-xl border shadow-sm">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-card p-5 rounded-xl border shadow-sm">
                 <div className="md:col-span-1 flex flex-col gap-y-4">
                   <FormField
                     control={form.control}
@@ -397,7 +397,7 @@ Only propose the story so the form can be auto-filled.`,
               <h3 className="font-medium text-sm mb-1.5">Planning</h3>
               <p className="text-xs text-muted-foreground mb-5">Estimate the size and complexity of this story.</p>
 
-              <div className="bg-white dark:bg-neutral-950 p-5 rounded-xl border shadow-sm">
+              <div className="bg-card p-5 rounded-xl border shadow-sm">
                 <FormField
                   control={form.control}
                   name="weight"
@@ -420,7 +420,7 @@ Only propose the story so the form can be auto-filled.`,
                                     "flex items-center justify-center w-12 h-10 rounded-lg text-sm font-medium transition-colors border",
                                     isSelected
                                       ? "bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white"
-                                      : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100 hover:text-neutral-900 dark:bg-neutral-950 dark:text-neutral-400 dark:border-neutral-800 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
+                                      : "bg-background text-muted-foreground border-border hover:bg-neutral-100 hover:text-neutral-900 dark:bg-neutral-950 dark:text-neutral-400 dark:border-neutral-800 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
                                   )}
                                 >
                                   {value}
@@ -459,7 +459,7 @@ Only propose the story so the form can be auto-filled.`,
                     variant="outline"
                     onClick={onCancel}
                     disabled={isPending}
-                    className={cn("bg-white dark:bg-neutral-950", !onCancel && "hidden")}
+                    className={cn("bg-card", !onCancel && "hidden")}
                   >
                     Cancel
                   </Button>

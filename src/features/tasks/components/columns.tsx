@@ -164,8 +164,8 @@ export const columns: ColumnDef<Task>[] = [
 
       return (
         <TaskActions id={id} projectId={projectId}>
-          <Button variant="ghost" className="size-8 p-0">
-            <MoreVertical className="size-4" />
+          <Button variant="ghost" className="size-8 p-0" aria-label={`Actions for ${row.original.name}`}>
+            <MoreVertical className="size-4" aria-hidden />
           </Button>
         </TaskActions>
       )

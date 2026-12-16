@@ -72,8 +72,7 @@ test.describe("Insights: bottlenecks, handover, change impact", () => {
     const t = await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Reports", weight: 8 });
 
     await page.goto(`/workspaces/${workspace.$id}/tasks/${t.$id}`);
-    // The overview card's Edit (the description card has its own).
-    await page.getByRole("button", { name: "Edit" }).first().click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Impact of this change")).toHaveCount(0);
 

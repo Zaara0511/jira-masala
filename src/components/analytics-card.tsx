@@ -13,6 +13,12 @@ interface AnalyticsCardProps {
   value: number;
   variant: "up" | "down";
   increaseValue: number;
+  /**
+   * Which direction is good news. Completed stories going up is good;
+   * overdue or incomplete stories going up is not. "neutral" for counts
+   * where more is neither good nor bad.
+   */
+  goodDirection?: "up" | "down" | "neutral";
 };
 
 /**
@@ -23,10 +29,16 @@ export const AnalyticsCard = ({
   title,
   value,
   variant,
-  increaseValue
+  increaseValue,
+  goodDirection = "up",
 }: AnalyticsCardProps) => {
   const neutral = increaseValue === 0;
-  const color = neutral ? "text-muted-foreground" : variant === "up" ? "text-emerald-500" : "text-red-500";
+  const good = goodDirection !== "neutral" && variant === goodDirection;
+  const color = neutral || goodDirection === "neutral"
+    ? "text-muted-foreground"
+    : good
+      ? "text-emerald-700 dark:text-emerald-400"
+      : "text-red-700 dark:text-red-400";
   const Icon = variant === "up" ? FaCaretUp : FaCaretDown;
   const trendLabel = `${increaseValue > 0 ? "+" : ""}${increaseValue} created this month vs. last month`;
 
@@ -45,7 +57,7 @@ export const AnalyticsCard = ({
             </span>
           </div>
         </div>
-        <CardTitle className="3xl font-semibold" data-value>{value}</CardTitle>
+        <CardTitle className="text-3xl font-semibold tabular-nums" data-value>{value}</CardTitle>
       </CardHeader>
     </Card>
   );

@@ -12,12 +12,14 @@ import { useMarkAllNotificationsRead } from "../api/use-mark-all-notifications-r
 import { Notification } from "../types";
 
 import {
-   DropdownMenu,
+  DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { cn } from "@/lib/utils";
 
 
 export const NotificationDropdown = () => {
@@ -25,7 +27,7 @@ export const NotificationDropdown = () => {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { data: notificationsData } = useGetNotifications({ workspaceId });
+  const { data: notificationsData, isError, refetch } = useGetNotifications({ workspaceId });
   const { mutate: markRead } = useMarkNotificationRead();
   const { mutate: markAllRead, isPending: isMarkingAll } = useMarkAllNotificationsRead();
 
@@ -84,10 +86,15 @@ const handleNotificationClick = (notification: Notification) => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative outline-none">
-          <Bell className="h-5 w-5" />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative"
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+        >
+          <Bell className="h-5 w-5" aria-hidden />
           {unreadCount > 0 && (
-            <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
+            <span aria-hidden className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
@@ -109,35 +116,43 @@ const handleNotificationClick = (notification: Notification) => {
           )}
         </div>
         <ScrollArea className="h-[300px]">
-          {notifications.length === 0 ? (
+          {isError ? (
+            <div role="alert" className="flex flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
+              Notifications could not be loaded.
+              <Button size="sm" variant="outline" onClick={() => refetch()}>Try again</Button>
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-muted-foreground p-6">
-              <Bell className="h-8 w-8 mb-2 opacity-20" />
+              <Bell className="h-8 w-8 mb-2 opacity-20" aria-hidden />
               <p className="text-sm">No notifications</p>
             </div>
           ) : (
             <div className="flex flex-col">
               {notifications.map((notification) => (
-                <div
+                <DropdownMenuItem
                   key={notification.$id}
-                  onClick={() => handleNotificationClick(notification)}
-                  className={`flex flex-col gap-1 p-4 cursor-pointer hover:bg-neutral-100 transition border-b last:border-0 ${!notification.isRead ? "bg-blue-50/50" : ""
-                    }`}
+                  onSelect={() => handleNotificationClick(notification)}
+                  className={cn(
+                    "flex flex-col items-stretch gap-1 rounded-none border-b p-4 last:border-0 cursor-pointer",
+                    !notification.isRead && "bg-primary/5",
+                  )}
                 >
                   <div className="flex items-start justify-between gap-x-2">
-                    <p className={`text-sm ${!notification.isRead ? "font-semibold text-blue-950" : "text-neutral-700"}`}>
+                    <p className={cn("text-sm", !notification.isRead ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                      {!notification.isRead && <span className="sr-only">Unread: </span>}
                       {notification.title}
                     </p>
                     {!notification.isRead && (
-                      <span className="h-2 w-2 mt-1.5 rounded-full bg-blue-500 flex-shrink-0" />
+                      <span aria-hidden className="h-2 w-2 mt-1.5 rounded-full bg-primary flex-shrink-0" />
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground line-clamp-2">
                     {notification.message}
                   </p>
-                  <p className="text-[10px] text-neutral-400 mt-1">
+                  <p className="text-[11px] text-muted-foreground mt-1">
                     {formatDistanceToNow(new Date(notification.$createdAt), { addSuffix: true })}
                   </p>
-                </div>
+                </DropdownMenuItem>
               ))}
             </div>
           )}

@@ -1,6 +1,8 @@
 import { Loader } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { InlineError } from "@/components/inline-state";
 
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
@@ -53,7 +55,16 @@ export const EditTaskFormWrapper = ({
   }
 
   if (!initialValues) {
-    return null;
+    return (
+      <Card className="w-full border-none shadow-none">
+        <CardContent className="p-7">
+          <InlineError message="This story could not be loaded. It may have been deleted." />
+          <div className="mt-4 flex justify-end">
+            <Button variant="secondary" onClick={onCancel}>Close</Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
   }
 
   return (

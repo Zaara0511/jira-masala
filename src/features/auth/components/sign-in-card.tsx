@@ -21,6 +21,7 @@ import {
   Form,
   FormControl,
   FormField,
+  FormLabel,
   FormItem,
   FormMessage,
 } from "@/components/ui/form";
@@ -89,6 +90,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Email</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -106,6 +108,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Password</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -119,7 +122,7 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
               )}
             />
             <Button disabled={isPending || providerLoading !== null} size="lg" className="w-full">
-              Login
+              {isPending ? "Signing in…" : "Login"}
             </Button>
           </form>
         </Form>

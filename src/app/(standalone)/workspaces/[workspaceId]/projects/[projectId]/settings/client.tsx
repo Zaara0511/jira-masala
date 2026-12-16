@@ -3,6 +3,7 @@
 import { useGetProject } from "@/features/projects/api/use-get-project";
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { EditProjectForm } from "@/features/projects/components/edit-project-form";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
 
 import { PageLoader } from "@/components/page-loader";
 import { PageError } from "@/components/page-error";
@@ -10,8 +11,9 @@ import { PageError } from "@/components/page-error";
 export const ProjectIdSettingsClient = () => {
   const projectId = useProjectId();
   const { data: initialValues, isLoading } = useGetProject({ projectId });
+  const { isAdmin, isLoading: isLoadingMember } = useCurrentMember({ workspaceId: initialValues?.workspaceId ?? "" });
 
-  if (isLoading) {
+  if (isLoading || (initialValues && isLoadingMember)) {
     return <PageLoader />
   }
 
@@ -21,7 +23,7 @@ export const ProjectIdSettingsClient = () => {
 
   return (
     <div className="w-full lg:max-w-xl">
-      <EditProjectForm initialValues={initialValues} />
+      <EditProjectForm initialValues={initialValues} canDelete={isAdmin} />
     </div>
   )
 };

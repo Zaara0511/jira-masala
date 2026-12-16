@@ -18,11 +18,17 @@ interface KanbanCardProps {
 export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
   const task = rawTask as PopulatedTask;
   return (
-    <div className="bg-white p-2.5 mb-1.5 rounded shadow-sm space-y-3">
+    <div className="bg-card text-card-foreground p-2.5 mb-1.5 rounded shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-x-2">
         <p className="text-sm line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={task.name}>{task.name}</p>
         <TaskActions id={task.$id} projectId={task.projectId}>
-          <MoreHorizontal className="size-[18px] stroke-1 shrink-0 text-neutral-700 hover:opacity-75 transition" />
+          <button
+            type="button"
+            aria-label={`Actions for ${task.name}`}
+            className="shrink-0 rounded-sm text-muted-foreground transition hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MoreHorizontal className="size-[18px] stroke-1" aria-hidden />
+          </button>
         </TaskActions>
       </div>
       <DottedSeparator />
@@ -31,7 +37,7 @@ export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
           name={task.assignee?.name ?? "Unassigned"}
           fallbackClassName="text-[10px]"
         />
-        <div className="size-1 rounded-full bg-neutral-300" />
+        <div className="size-1 rounded-full bg-border" aria-hidden />
         <TaskDate value={task.dueDate} className="text-xs" />
       </div>
       <div className="flex items-center justify-between gap-x-2">

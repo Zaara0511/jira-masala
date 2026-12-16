@@ -22,6 +22,7 @@ import {
   Form,
   FormControl,
   FormField,
+  FormLabel,
   FormItem,
   FormMessage,
 } from "@/components/ui/form";
@@ -91,6 +92,7 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Name</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -108,6 +110,7 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Email</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -125,6 +128,7 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Password</FormLabel>
                   <FormControl>
                     <Input
                       {...field}

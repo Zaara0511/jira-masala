@@ -88,8 +88,8 @@ export const TaskList = ({ data, total }: TaskListProps) => {
           <p className="text-lg font-semibold">
             Stories ({total})
           </p>
-          <Button variant="muted" size="icon" onClick={createTask}>
-            <PlusIcon className="size-4 text-neutral-400" />
+          <Button variant="muted" size="icon" onClick={createTask} aria-label="New story">
+            <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
           </Button>
         </div>
         <DottedSeparator className="my-4" />
@@ -145,13 +145,13 @@ export const ProjectList = ({ data, total }: ProjectListProps) => {
 
   return (
     <div className="flex flex-col gap-y-4 col-span-1">
-      <div className="bg-white border rounded-lg p-4">
+      <div className="bg-card border rounded-lg p-4">
         <div className="flex items-center justify-between">
           <p className="text-lg font-semibold">
             Projects ({total})
           </p>
-          <Button variant="secondary" size="icon" onClick={createProject}>
-            <PlusIcon className="size-4 text-neutral-400" />
+          <Button variant="secondary" size="icon" onClick={createProject} aria-label="Create project">
+            <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
           </Button>
         </div>
         <DottedSeparator className="my-4" />
@@ -194,14 +194,14 @@ export const MembersList = ({ data, total }: MembersListProps) => {
 
   return (
     <div className="flex flex-col gap-y-4 col-span-1">
-      <div className="bg-white border rounded-lg p-4">
+      <div className="bg-card border rounded-lg p-4">
         <div className="flex items-center justify-between">
           <p className="text-lg font-semibold">
             Members ({total})
           </p>
           <Button asChild variant="secondary" size="icon">
-            <Link href={`/workspaces/${workspaceId}/members`}>
-              <SettingsIcon className="size-4 text-neutral-400" />
+            <Link href={`/workspaces/${workspaceId}/members`} aria-label="Manage members">
+              <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
             </Link>
           </Button>
         </div>

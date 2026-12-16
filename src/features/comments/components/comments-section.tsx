@@ -11,6 +11,8 @@ import { isPendingComment, useCreateComment } from "../api/use-create-comment";
 import { useUpdateComment } from "../api/use-update-comment";
 import { useDeleteComment } from "../api/use-delete-comment";
 import { useGetMembers } from "@/features/members/api/use-get-members";
+import { useCurrent } from "@/features/auth/api/use-current";
+import { useConfirm } from "@/hooks/use-confirm";
 import { Comment } from "../types";
 
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,12 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
 
   const { data: comments, isLoading } = useGetComments({ taskId });
   const { data: members } = useGetMembers({ workspaceId });
+  const { data: currentUser } = useCurrent();
+  const [ConfirmDeleteDialog, confirmDelete] = useConfirm(
+    "Delete comment",
+    "This comment will be permanently deleted.",
+    "destructive",
+  );
 
   const { mutate: createComment, isPending: isCreating } = useCreateComment();
   const { mutate: updateComment, isPending: isUpdating } = useUpdateComment();
@@ -114,8 +122,8 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
     );
   };
 
-  const handleDelete = (commentId: string) => {
-    if (confirm("Are you sure you want to delete this comment?")) {
+  const handleDelete = async (commentId: string) => {
+    if (await confirmDelete()) {
       deleteComment({ param: { commentId } });
     }
   };
@@ -128,8 +136,8 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
         </CardHeader>
         <CardContent className="p-7 pt-0">
           <div className="animate-pulse space-y-4">
-            <div className="h-10 bg-neutral-200 rounded w-full" />
-            <div className="h-10 bg-neutral-200 rounded w-full" />
+            <div className="h-10 bg-muted rounded w-full" />
+            <div className="h-10 bg-muted rounded w-full" />
           </div>
         </CardContent>
       </Card>
@@ -145,31 +153,36 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
         <DottedSeparator />
       </div>
       <CardContent className="p-7 space-y-6">
+        <ConfirmDeleteDialog />
         <form onSubmit={handleSubmit} className="flex gap-x-4 items-start relative">
           <div className="flex-1 space-y-2 relative">
             <Textarea
               ref={textareaRef}
               placeholder="Write a comment... (use @ to mention)"
+              aria-label="Write a comment"
               value={content}
               onChange={handleContentChange}
               className="min-h-[80px] resize-y"
               disabled={isCreating}
             />
             {mentionQuery !== null && filteredMembers.length > 0 && (
-              <div className="absolute top-full left-0 mt-1 w-64 bg-white border rounded-md shadow-lg z-50 overflow-hidden">
+              <div className="absolute top-full left-0 mt-1 w-64 bg-popover text-popover-foreground border rounded-md shadow-lg z-50 overflow-hidden" role="listbox" aria-label="Mention a member">
                 {filteredMembers.map((member) => (
-                  <div
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
                     key={member.$id}
-                    className="px-3 py-2 text-sm hover:bg-neutral-100 cursor-pointer flex items-center gap-x-2"
+                    className="w-full px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none cursor-pointer flex items-center gap-x-2"
                     onClick={() => handleSelectMention(member.name)}
                   >
                     <Avatar className="w-6 h-6">
-                      <AvatarFallback className="text-[10px] bg-neutral-200">
+                      <AvatarFallback className="text-[10px] bg-muted">
                         {member.name?.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
-                    <span className="font-medium text-neutral-700">{member.name}</span>
-                  </div>
+                    <span className="font-medium">{member.name}</span>
+                  </button>
                 ))}
               </div>
             )}
@@ -191,7 +204,7 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
             comments?.documents?.map((comment: Comment) => (
               <div key={comment.$id} className={`flex gap-x-4 ${isPendingComment(comment) ? "opacity-60" : ""}`}>
                 <Avatar className="w-8 h-8">
-                  <AvatarFallback className="text-xs bg-blue-600 text-white font-semibold">
+                  <AvatarFallback className="text-xs bg-primary text-primary-foreground font-semibold">
                     {comment.authorName?.charAt(0).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
@@ -233,12 +246,14 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
                       </div>
                     </div>
                   ) : (
-                    <div className="text-sm text-neutral-800 whitespace-pre-wrap group relative bg-neutral-50 p-3 rounded-lg border">
+                    <div className="text-sm whitespace-pre-wrap group relative bg-muted/40 p-3 rounded-lg border">
                       {comment.content.split(/(@\w+\s?\w*)/g).map((part: string, i: number) =>
-                        part.startsWith('@') ? <span key={i} className="text-blue-600 font-semibold">{part}</span> : part
+                        part.startsWith('@') ? <span key={i} className="text-primary font-semibold">{part}</span> : part
                       )}
                       {/* Actions: on hover or keyboard focus; not for unsaved comments */}
-                      <div className={`absolute top-2 right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition flex items-center bg-white shadow-sm border rounded-md ${isPendingComment(comment) ? "hidden" : ""}`}>
+                      {/* Only the author can edit or delete (the API enforces the same rule). */}
+                      {comment.authorId === currentUser?.$id && (
+                      <div className={`absolute top-2 right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition flex items-center bg-background shadow-sm border rounded-md ${isPendingComment(comment) ? "hidden" : ""}`}>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -246,19 +261,20 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
                           aria-label="Edit comment"
                           onClick={() => handleEdit(comment.$id, comment.content)}
                         >
-                          <Edit2 className="w-3.5 h-3.5 text-neutral-500" />
+                          <Edit2 className="w-3.5 h-3.5 text-muted-foreground" aria-hidden />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => handleDelete(comment.$id)}
                           disabled={isDeleting}
                           aria-label="Delete comment"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden />
                         </Button>
                       </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -26,7 +26,8 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
         <div className="lg:pl-[264px] w-full">
           <div className="mx-auto max-w-screen-2xl h-full">
             <Navbar />
-            <main className="h-full py-8 px-6 flex flex-col">
+            {/* pb-24 keeps the floating AI button clear of pagination and the last Kanban column. */}
+            <main id="main-content" className="h-full pt-6 pb-24 px-4 sm:px-6 flex flex-col">
               {children}
             </main>
           </div>

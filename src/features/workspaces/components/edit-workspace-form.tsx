@@ -282,13 +282,14 @@ export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }:
            </p>
            <div className="mt-4">
              <div className="flex items-center gap-x-2">
-              <Input disabled value={fullInviteLink} />
+              <Input disabled value={fullInviteLink} aria-label="Invite link" />
               <Button
                 onClick={handleCopyInviteLink}
                 variant="secondary"
                 className="size-12"
+                aria-label="Copy invite link"
               >
-                <CopyIcon className="size-5" />
+                <CopyIcon className="size-5" aria-hidden />
               </Button>
              </div>
            </div>

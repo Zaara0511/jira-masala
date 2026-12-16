@@ -246,7 +246,7 @@ export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) 
   }
 
   return (
-    <Card className="w-full bg-white dark:bg-slate-900 border shadow-sm overflow-hidden">
+    <Card className="w-full bg-card border shadow-sm overflow-hidden">
       {/* ── Header ─────────────────────────────────────── */}
       <CardHeader className="p-4 pb-3 border-b bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30">
         <CardTitle className="text-sm flex items-center gap-2 font-semibold">

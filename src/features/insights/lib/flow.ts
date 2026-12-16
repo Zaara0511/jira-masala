@@ -83,13 +83,6 @@ export function statusAge(
   return { since: task.updatedAt, days: daysBetween(task.updatedAt, now), source: "updated" };
 }
 
-export const ACTIVE_STATUSES: TaskStatus[] = [
-  TaskStatus.BACKLOG,
-  TaskStatus.TODO,
-  TaskStatus.IN_PROGRESS,
-  TaskStatus.IN_REVIEW,
-];
-
 export const isOpen = (task: Pick<InsightTask, "status">) => task.status !== TaskStatus.DONE;
 
 /** Parse the `metadata` JSON of a task activity into a status change. */

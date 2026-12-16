@@ -12,7 +12,7 @@ import { analyzeProjectHealth } from "@/features/ai/server/project-health";
 
 import { DATABASE_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { requireMember, requireWorkspace } from "@/lib/server/access";
+import { requireAdmin, requireMember, requireWorkspace } from "@/lib/server/access";
 import { deleteProjectCascade } from "@/lib/server/cascade";
 import { getDocumentOrNull, listAllDocuments } from "@/lib/server/documents";
 import { badRequest, notFound } from "@/lib/server/errors";
@@ -166,7 +166,12 @@ const app = new Hono()
 
       const { projectId } = c.req.param();
 
-      const { project: existingProject } = await loadProjectForUser(databases, projectId, user.$id);
+      const { project: existingProject, member } = await loadProjectForUser(databases, projectId, user.$id);
+
+      // Deleting a project removes every story, comment and notification in
+      // it and cannot be undone, so it is admin-only, like deleting a
+      // workspace. Renaming a project stays open to members.
+      requireAdmin(member, "delete projects");
 
       // BUG-03: delete the project's stories (and their comments and
       // notifications) before the project itself.

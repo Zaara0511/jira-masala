@@ -185,7 +185,7 @@ export const ActivityList = () => {
                     <TableCell colSpan={6} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center space-y-2">
                         <ActivityIcon className="size-8 text-neutral-300" />
-                        <p className="text-sm font-medium text-neutral-900">No activity has been recorded yet.</p>
+                        <p className="text-sm font-medium text-foreground">No activity has been recorded yet.</p>
                         <p className="text-sm text-neutral-500">Actions performed in this workspace will appear here.</p>
                       </div>
                     </TableCell>
@@ -215,8 +215,8 @@ export const ActivityList = () => {
                         {activity.entityName || "-"}
                       </TableCell>
                       <TableCell>
-                        <Button variant="ghost" size="icon" onClick={() => setSelectedActivity(activity)}>
-                          <MoreVertical className="size-4" />
+                        <Button variant="ghost" size="icon" onClick={() => setSelectedActivity(activity)} aria-label="Show activity details">
+                          <MoreVertical className="size-4" aria-hidden />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -286,14 +286,14 @@ export const ActivityList = () => {
                 <div className="capitalize">{selectedActivity.entityType}</div>
 
                 <div className="text-muted-foreground font-medium">Entity ID</div>
-                <div className="text-xs font-mono bg-neutral-100 p-1 rounded break-all">{selectedActivity.entityId}</div>
+                <div className="text-xs font-mono bg-muted p-1 rounded break-all">{selectedActivity.entityId}</div>
 
                 {selectedActivity.metadata && (
                   <>
                     <div className="col-span-2 mt-4">
                       <DottedSeparator className="mb-4" />
                       <div className="text-muted-foreground font-medium mb-2">Additional Metadata</div>
-                      <pre className="text-xs bg-neutral-100 p-2 rounded overflow-x-auto">
+                      <pre className="text-xs bg-muted p-2 rounded overflow-x-auto">
                         {selectedActivity.metadata}
                       </pre>
                     </div>

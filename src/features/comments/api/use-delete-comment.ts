@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { InferRequestType, InferResponseType } from "hono";
 
@@ -22,6 +23,9 @@ export const useDeleteComment = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comments"] });
+    },
+    onError: (error) => {
+      toast.error(error.message || "Could not delete the comment");
     },
   });
 

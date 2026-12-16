@@ -32,8 +32,17 @@ export const TaskDescription = ({ task }: TaskDescriptionProps) => {
   return (
     <div className="p-4 border rounded-lg">
       <div className="flex items-center justify-between">
-        <p className="text-lg font-semibold">Description</p>
-        <Button onClick={() => setIsEditing((prev) => !prev)} size="sm" variant="secondary">
+        <h2 className="text-lg font-semibold">Description</h2>
+        <Button
+          onClick={() => {
+            // Cancel discards the draft instead of keeping it for next time.
+            if (isEditing) setValue(task.description ?? "");
+            setIsEditing((prev) => !prev);
+          }}
+          size="sm"
+          variant="secondary"
+          aria-label={isEditing ? "Cancel editing description" : "Edit description"}
+        >
           {isEditing ? (
             <XIcon className="size-4 mr-2" />
           ) : (
@@ -47,6 +56,7 @@ export const TaskDescription = ({ task }: TaskDescriptionProps) => {
         <div className="flex flex-col gap-y-4">
           <Textarea
             placeholder="Add a description..."
+            aria-label="Description"
             value={value}
             rows={4}
             onChange={(e) => setValue(e.target.value)}
@@ -62,7 +72,7 @@ export const TaskDescription = ({ task }: TaskDescriptionProps) => {
           </Button>
         </div>
       ) : (
-        <div>
+        <div className="whitespace-pre-wrap break-words">
           {task.description || (
             <span className="text-muted-foreground">
               No description set

@@ -80,7 +80,7 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
           <DropdownMenuItem
             onClick={onDelete}
             disabled={isPending}
-            className="text-amber-700 focus:text-amber-700 font-medium p-[10px]"
+            className="text-destructive focus:text-destructive font-medium p-[10px]"
           >
             <TrashIcon className="size-4 mr-2 stroke-2" />
             Delete Story

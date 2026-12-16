@@ -29,11 +29,13 @@ export const WorkspaceSwitcher = () => {
   return (
     <div className="flex flex-col gap-y-2">
       <div className="flex items-center justify-between">
-        <p className="text-xs uppercase text-neutral-500">Workspaces</p>
-        <RiAddCircleFill onClick={open} className="size-5 text-neutral-500 cursor-pointer hover:opacity-75 transition" />
+        <p className="text-xs uppercase text-muted-foreground">Workspaces</p>
+        <button type="button" onClick={open} aria-label="Create workspace" className="rounded-full text-muted-foreground transition hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <RiAddCircleFill className="size-5" aria-hidden />
+        </button>
       </div>
       <Select onValueChange={onSelect} value={workspaceId}>
-        <SelectTrigger className="w-full bg-neutral-200 font-medium p-1">
+        <SelectTrigger className="w-full bg-muted font-medium p-1" aria-label="Current workspace">
           <SelectValue placeholder="No workspace selected" />
         </SelectTrigger>
         <SelectContent>

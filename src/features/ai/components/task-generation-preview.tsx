@@ -135,7 +135,7 @@ export const TaskGenerationPreview = ({ proposal, proposalId }: Props) => {
   }
 
   return (
-    <Card className="w-full min-w-0 bg-white dark:bg-slate-900 border shadow-sm">
+    <Card className="w-full min-w-0 bg-card border shadow-sm">
       <CardHeader className="p-3 pb-2 border-b">
         <CardTitle className="text-sm flex items-center gap-2">AI Generated Story</CardTitle>
       </CardHeader>

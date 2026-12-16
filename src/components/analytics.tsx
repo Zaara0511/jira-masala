@@ -15,6 +15,7 @@ export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
             value={data.taskCount}
             variant={data.taskDifference > 0 ? "up" : "down"}
             increaseValue={data.taskDifference}
+            goodDirection="neutral"
           />
           <DottedSeparator direction="vertical" />
         </div>
@@ -24,6 +25,7 @@ export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
             value={data.assignedTaskCount}
             variant={data.assignedTaskDifference > 0 ? "up" : "down"}
             increaseValue={data.assignedTaskDifference}
+            goodDirection="neutral"
           />
           <DottedSeparator direction="vertical" />
         </div>
@@ -42,6 +44,7 @@ export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
             value={data.overdueTaskCount}
             variant={data.overdueTaskDifference > 0 ? "up" : "down"}
             increaseValue={data.overdueTaskDifference}
+            goodDirection="down"
           />
           <DottedSeparator direction="vertical" />
         </div>
@@ -51,6 +54,7 @@ export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
             value={data.incompleteTaskCount}
             variant={data.incompleteTaskDifference > 0 ? "up" : "down"}
             increaseValue={data.incompleteTaskDifference}
+            goodDirection="down"
           />
           <DottedSeparator direction="vertical" />
         </div>
