@@ -10,6 +10,7 @@ import ai from "@/features/ai/server/route";
 import notifications from "@/features/notifications/server/route";
 import comments from "@/features/comments/server/route";
 import search from "@/features/search/server/route";
+import insights from "@/features/insights/server/route";
 
 import { handleApiError } from "@/lib/server/errors";
 
@@ -31,7 +32,8 @@ const routes = app
   .route("/ai", ai)
   .route("/notifications", notifications)
   .route("/comments", comments)
-  .route("/search", search);
+  .route("/search", search)
+  .route("/insights", insights);
 
 export default app;
 

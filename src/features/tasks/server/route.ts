@@ -78,6 +78,30 @@ async function populateTasks(databases: Databases, tasks: Task[]) {
 const isMissingWeightAttribute = (error: unknown) =>
   (error as { message?: string })?.message?.toLowerCase().includes("weight") ?? false;
 
+/**
+ * Activity metadata for a story update. Status is always recorded (status
+ * history depends on it); due date and assignee are added only when they
+ * changed, which keeps the string short. Recording old and new due dates is
+ * what will let planned-vs-delivered reporting be built later.
+ */
+export function changeMetadata(before: Task, after: Task) {
+  const meta: Record<string, string | null> = {
+    previousStatus: before.status,
+    newStatus: after.status,
+  };
+  const beforeDue = toDateKey(before.dueDate);
+  const afterDue = toDateKey(after.dueDate);
+  if (beforeDue !== afterDue) {
+    meta.previousDueDate = beforeDue;
+    meta.newDueDate = afterDue;
+  }
+  if (before.assigneeId !== after.assigneeId) {
+    meta.previousAssigneeId = before.assigneeId || null;
+    meta.newAssigneeId = after.assigneeId || null;
+  }
+  return meta;
+}
+
 const app = new Hono()
   .delete(
     "/:taskId",
@@ -395,6 +419,7 @@ const app = new Hono()
       const changeDescriptions = [];
       if (existingTask.status !== task.status) changeDescriptions.push(`Status changed from ${existingTask.status} to ${task.status}`);
       if (existingTask.assigneeId !== task.assigneeId) changeDescriptions.push(`Assignee changed`);
+      if (toDateKey(existingTask.dueDate) !== toDateKey(task.dueDate)) changeDescriptions.push(`Due date changed from ${toDateKey(existingTask.dueDate) ?? "none"} to ${toDateKey(task.dueDate) ?? "none"}`);
       if (existingTask.name !== task.name) changeDescriptions.push(`Name changed`);
 
       const activityDescription = changeDescriptions.length > 0 ? changeDescriptions.join(", ") : "Task updated";
@@ -412,7 +437,7 @@ const app = new Hono()
         entityId: task.$id,
         entityName: task.name,
         description: activityDescription,
-        metadata: JSON.stringify({ previousStatus: existingTask.status, newStatus: task.status })
+        metadata: JSON.stringify(changeMetadata(existingTask, task))
       });
 
       const assigneeChanged = existingTask.assigneeId !== task.assigneeId && !!task.assigneeId;
@@ -500,17 +525,47 @@ const app = new Hono()
         )
       );
 
-      await createActivity({
-        databases,
-        workspaceId,
-        userId: user.$id,
-        userName: user.name,
-        userEmail: user.email,
-        eventCategory: EventCategory.TASKS,
-        action: EventAction.UPDATED,
-        entityType: "task",
-        description: `Bulk updated ${tasks.length} task(s) position/status`
-      });
+      // Record each status change with the story id and both statuses, the
+      // same shape as a single-story PATCH. Status history (time in review,
+      // stalled work, the activity log per story) depends on it. A pure
+      // reorder within a column is summarised in one entry as before.
+      const before = new Map(tasksToUpdate.map((t) => [t.$id, t]));
+      const statusChanges = updatedTasks.filter((t) => before.get(t.$id)?.status !== t.status);
+
+      if (statusChanges.length === 0) {
+        await createActivity({
+          databases,
+          workspaceId,
+          userId: user.$id,
+          userName: user.name,
+          userEmail: user.email,
+          eventCategory: EventCategory.TASKS,
+          action: EventAction.UPDATED,
+          entityType: "task",
+          description: `Reordered ${tasks.length} task(s)`
+        });
+      } else {
+        await Promise.all(
+          statusChanges.map((task) => {
+            const previousStatus = before.get(task.$id)!.status;
+            return createActivity({
+              databases,
+              workspaceId,
+              projectId: task.projectId,
+              userId: user.$id,
+              userName: user.name,
+              userEmail: user.email,
+              eventCategory: EventCategory.TASKS,
+              action: EventAction.STATUS_CHANGED,
+              entityType: "task",
+              entityId: task.$id,
+              entityName: task.name,
+              description: `Status changed from ${previousStatus} to ${task.status}`,
+              metadata: JSON.stringify({ previousStatus, newStatus: task.status }),
+            });
+          })
+        );
+      }
 
       return c.json({ data: updatedTasks });
     }
