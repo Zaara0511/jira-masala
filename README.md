@@ -20,6 +20,33 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Testing
+
+The app has unit, API and end-to-end tests. They run against an in-memory
+Appwrite emulator (`tests/emulator/`) and a scripted AI model, so they need no
+credentials or network access.
+
+```bash
+npm run typecheck && npm run lint
+npm test               # unit + API tests (Vitest)
+npm run test:e2e       # production build + Playwright (Chromium)
+```
+
+Run `npx playwright install chromium` once before the first E2E run.
+
+## Maintenance scripts
+
+Run with the production environment variables (including `NEXT_APPWRITE_KEY`).
+Both are dry runs unless you pass the flag:
+
+- `npm run cleanup:orphans -- --delete` removes records left behind by the
+  old, non-cascading deletes.
+- `npx tsx scripts/normalize-due-dates.ts --apply` rewrites legacy due dates
+  to the canonical calendar-day form.
+
+See `docs/QA_AUDIT_REPORT.md` for the QA fixes and `docs/WORKLOAD_SCORING.md`
+for the workload formula.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
