@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/select";
 
 import { Task, TaskStatus } from "../types";
-import { taskFormSchema, type TaskFormValues } from "../schemas";
+import { taskFormSchema, type TaskFormInput, type TaskFormValues } from "../schemas";
 import { dueDateToLocalDate, localDateToKey } from "@/lib/dates";
 import { useUpdateTask } from "../api/use-update-task";
 
@@ -43,7 +43,7 @@ interface EditTaskFormProps {
 export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialValues }: EditTaskFormProps) => {
   const { mutate, isPending } = useUpdateTask();
 
-  const form = useForm<TaskFormValues>({
+  const form = useForm<TaskFormInput, unknown, TaskFormValues>({
     resolver: zodResolver(taskFormSchema.omit({ description: true })),
     defaultValues: {
       name: initialValues.name,

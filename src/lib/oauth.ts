@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Client, Account, OAuthProvider } from "node-appwrite";
 
-function getOAuthOrigin(): string {
+async function getOAuthOrigin(): Promise<string> {
   const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
   if (envUrl) {
     return envUrl.replace(/\/+$/, "");
@@ -12,7 +12,7 @@ function getOAuthOrigin(): string {
 
   if (process.env.NODE_ENV !== "production") {
     try {
-      const headerOrigin = headers().get("origin");
+      const headerOrigin = (await headers()).get("origin");
       if (headerOrigin) {
         return headerOrigin.replace(/\/+$/, "");
       }
@@ -32,7 +32,7 @@ export async function signUpWithGithub() {
 
 	const account = new Account(client);
 
-  const origin = getOAuthOrigin();
+  const origin = await getOAuthOrigin();
 
 	const redirectUrl = await account.createOAuth2Token(
 		OAuthProvider.Github,
@@ -50,7 +50,7 @@ export async function signUpWithGoogle() {
 
 	const account = new Account(client);
 
-  const origin = getOAuthOrigin();
+  const origin = await getOAuthOrigin();
 
 	const redirectUrl = await account.createOAuth2Token(
 		OAuthProvider.Google,

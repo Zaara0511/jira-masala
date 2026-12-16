@@ -31,7 +31,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 
 import { TaskStatus } from "../types";
-import { taskFormSchema, type TaskFormValues } from "../schemas";
+import { taskFormSchema, type TaskFormInput, type TaskFormValues } from "../schemas";
 import { browserTimeZone, dateKeyToLocalDate, localDateToKey, toDateKey } from "@/lib/dates";
 import { useCreateTask } from "../api/use-create-task";
 
@@ -62,7 +62,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
 
   const [aiPrompt, setAiPrompt] = useState("");
 
-  const form = useForm<TaskFormValues>({
+  const form = useForm<TaskFormInput, unknown, TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
     defaultValues: {
       // BUG-24: opening the dialog from a project page preselects it.

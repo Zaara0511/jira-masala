@@ -6,7 +6,7 @@ import { MAX_STORY_DESCRIPTION, MAX_STORY_NAME } from "@/lib/limits";
 import { TaskStatus } from "./types";
 
 const name = z
-  .string({ required_error: "Required" })
+  .string({ error: "Required" })
   .trim()
   .min(1, "Required")
   .max(MAX_STORY_NAME, `Must be ${MAX_STORY_NAME} characters or fewer`);
@@ -27,17 +27,15 @@ const weight = z.preprocess(
  * that calendar day (see src/lib/dates.ts, POT-02).
  */
 export const dueDateField = z
-  .union([z.string(), z.date()], {
-    errorMap: () => ({ message: "Required" }),
-  })
+  .union([z.string(), z.date()], { error: "Required" })
   .transform((value, ctx) => {
     if (value === "") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required" });
+      ctx.addIssue({ code: "custom", message: "Required" });
       return z.NEVER;
     }
     const key = toDateKey(value);
     if (!key) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter a valid date" });
+      ctx.addIssue({ code: "custom", message: "Enter a valid date" });
       return z.NEVER;
     }
     return dateKeyToStorage(key);
@@ -55,11 +53,11 @@ export const requestIdField = z
 /** Server-side schema for POST /api/tasks. */
 export const createTaskSchema = z.object({
   name,
-  status: z.nativeEnum(TaskStatus, { required_error: "Required" }),
+  status: z.enum(TaskStatus, { error: "Required" }),
   workspaceId: z.string().trim().min(1, "Required"),
-  projectId: z.string({ required_error: "Required" }).trim().min(1, "Required"),
+  projectId: z.string({ error: "Required" }).trim().min(1, "Required"),
   dueDate: dueDateField,
-  assigneeId: z.string({ required_error: "Required" }).trim().min(1, "Required"),
+  assigneeId: z.string({ error: "Required" }).trim().min(1, "Required"),
   description,
   weight,
   requestId: requestIdField,
@@ -82,12 +80,14 @@ export const updateTaskSchema = createTaskSchema.omit({ requestId: true }).parti
  */
 export const taskFormSchema = z.object({
   name,
-  status: z.nativeEnum(TaskStatus, { required_error: "Required", invalid_type_error: "Required" }),
-  projectId: z.string({ required_error: "Required", invalid_type_error: "Required" }).trim().min(1, "Required"),
-  dueDate: z.date({ required_error: "Required", invalid_type_error: "Required" }),
-  assigneeId: z.string({ required_error: "Required", invalid_type_error: "Required" }).trim().min(1, "Required"),
+  status: z.enum(TaskStatus, { error: "Required" }),
+  projectId: z.string({ error: "Required" }).trim().min(1, "Required"),
+  dueDate: z.date({ error: "Required" }),
+  assigneeId: z.string({ error: "Required" }).trim().min(1, "Required"),
   description,
   weight,
 });
 
-export type TaskFormValues = z.infer<typeof taskFormSchema>;
+export type TaskFormValues = z.output<typeof taskFormSchema>;
+/** Raw form state before parsing (the weight select may hold a string). */
+export type TaskFormInput = z.input<typeof taskFormSchema>;

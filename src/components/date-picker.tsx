@@ -41,8 +41,8 @@ export const DatePicker = ({ value, onChange, className, placeholder = "Select d
         <Calendar
           mode="single"
           selected={value}
-          onSelect={(date) => onChange(date as Date)}
-          initialFocus
+          onSelect={(date) => { if (date) onChange(date); }}
+          autoFocus
         />
       </PopoverContent>
     </Popover>

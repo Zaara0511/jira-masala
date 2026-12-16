@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${baseUrl}/sign-in?error=oauth`);
   }
 
-  cookies().set(AUTH_COOKIE, session.secret, {
+  (await cookies()).set(AUTH_COOKIE, session.secret, {
     path: "/",
     httpOnly: true,
     sameSite: "strict",

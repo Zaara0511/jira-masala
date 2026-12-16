@@ -1,3 +1,6 @@
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
 const appwriteOrigin = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT
   ? new URL(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT).origin
   : "https://cloud.appwrite.io";
@@ -36,6 +39,9 @@ const nextConfig = {
   // Lets the E2E suite build into its own folder (NEXT_PUBLIC_* values are
   // inlined at build time, so it cannot share the regular build).
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Pin the project root so a stray lockfile in a parent folder is not
+  // mistaken for the workspace root (Next 15 file tracing).
+  outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
   // BUG-20: do not advertise the framework.
   poweredByHeader: false,
   images: {
