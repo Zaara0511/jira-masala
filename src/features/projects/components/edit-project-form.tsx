@@ -10,6 +10,7 @@ import { ArrowLeftIcon, ImageIcon } from "lucide-react";
 
 import { toast } from "sonner";
 import { checkImageFile } from "@/lib/image-upload";
+import { imageFieldForSubmit } from "@/lib/image-field";
 import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -78,7 +79,7 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
   const onSubmit = (values: z.infer<typeof updateProjectSchema>) => {
     const finalValues = {
       ...values,
-      image: values.image instanceof File ? values.image : "",
+      image: imageFieldForSubmit(values.image, initialValues.imageUrl),
     };
 
     mutate({

@@ -41,7 +41,11 @@ const nextConfig = {
   images: {
     remotePatterns: [
       {
-        protocol: "https",
+        // Same protocol and host as the Appwrite endpoint (https in
+        // production; the local test emulator runs on http).
+        protocol: process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT
+          ? new URL(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT).protocol.replace(":", "")
+          : "https",
         hostname: process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT
           ? new URL(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT).hostname
           : "cloud.appwrite.io",

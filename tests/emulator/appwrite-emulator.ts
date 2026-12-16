@@ -533,6 +533,13 @@ export class AppwriteEmulator {
         createdAt: b.createdAt ? new Date(String(b.createdAt)) : undefined,
       });
     }
+    if (method === "POST" && path === "/__emulator/update") {
+      const b = await this.body(request);
+      const doc = this.collection(String(b.collectionId)).get(String(b.documentId));
+      if (!doc) throw new EmulatorError(404, "document_not_found", "Document not found");
+      Object.assign(doc, this.normaliseData(b.data as Record<string, unknown>));
+      return doc;
+    }
     if (method === "GET" && path.startsWith("/__emulator/collection/")) {
       return this.all(path.split("/").pop()!);
     }

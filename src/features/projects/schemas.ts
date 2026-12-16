@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import { MAX_PROJECT_NAME } from "@/lib/limits";
 
+/**
+ * Icon field. On the wire: a File (replace), "" (remove) or absent (keep).
+ * In the edit form, `null` means the user pressed "Remove Image".
+ */
 const imageField = z
-  .union([
-    z.instanceof(File),
-    z.string().transform((value) => (value === "" ? "" : value)),
-  ])
+  .union([z.instanceof(File), z.string()])
+  .nullable()
   .optional();
 
 export const createProjectSchema = z.object({

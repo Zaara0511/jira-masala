@@ -10,6 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeftIcon, CopyIcon, ImageIcon } from "lucide-react";
 
 import { checkImageFile } from "@/lib/image-upload";
+import { imageFieldForSubmit } from "@/lib/image-field";
 import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -101,7 +102,7 @@ export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }:
   const onSubmit = (values: z.infer<typeof updateWorkspaceSchema>) => {
     const finalValues = {
       ...values,
-      image: values.image instanceof File ? values.image : "",
+      image: imageFieldForSubmit(values.image, initialValues.imageUrl),
     };
 
     mutate({

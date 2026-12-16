@@ -28,6 +28,15 @@ export class Emulator {
     return (await res.json()) as Doc;
   }
 
+  async update(collectionId: string, documentId: string, data: Record<string, unknown>) {
+    await this.request.post(`${EMULATOR_URL}/__emulator/update`, { data: { collectionId, documentId, data } });
+  }
+
+  async files() {
+    const res = await this.request.get(`${EMULATOR_URL}/__emulator/files`);
+    return (await res.json()) as Array<{ $id: string; mimeType: string }>;
+  }
+
   async all(collectionId: string) {
     const res = await this.request.get(`${EMULATOR_URL}/__emulator/collection/${collectionId}`);
     return (await res.json()) as Doc[];

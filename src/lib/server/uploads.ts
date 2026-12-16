@@ -75,13 +75,13 @@ export function extractBucketFileId(url: unknown): string | null {
  * Resolve the `image` form field of a create/update request into the value to
  * store:
  *   - File        → validated, uploaded, URL of the stored file
- *   - ""          → "" (remove the icon)
+ *   - "" or null  → "" (remove the icon)
  *   - URL string  → kept only if it is an existing file in our bucket
  *   - undefined   → undefined (leave unchanged)
  */
 export async function resolveImageField(
   storage: Storage,
-  image: File | string | undefined,
+  image: File | string | null | undefined,
 ): Promise<string | undefined> {
   if (image instanceof File) {
     const safe = await validateImageUpload(image);
@@ -89,7 +89,7 @@ export async function resolveImageField(
     return buildBucketFileUrl(file.$id);
   }
   if (image === undefined) return undefined;
-  if (image === "") return "";
+  if (image === "" || image === null) return "";
   if (extractBucketFileId(image)) return image;
   throw badRequest("Image must be an uploaded file");
 }
