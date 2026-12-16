@@ -32,6 +32,7 @@ import { Task, TaskStatus } from "../types";
 import { taskFormSchema, type TaskFormInput, type TaskFormValues } from "../schemas";
 import { dueDateToLocalDate, localDateToKey } from "@/lib/dates";
 import { useUpdateTask } from "../api/use-update-task";
+import { ChangeImpactPreview } from "@/features/insights/components/change-impact-preview";
 
 interface EditTaskFormProps {
   onCancel?: () => void;
@@ -54,6 +55,8 @@ export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialV
       dueDate: dueDateToLocalDate(initialValues.dueDate) ?? undefined,
     },
   });
+
+  const [watchedAssignee, watchedDue, watchedWeight, watchedStatus] = form.watch(["assigneeId", "dueDate", "weight", "status"]);
 
   const onSubmit = (values: TaskFormValues) => {
     mutate({
@@ -292,6 +295,18 @@ export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialV
               />
             </div>
 
+            <div className="mt-4">
+              <ChangeImpactPreview
+                taskId={initialValues.$id}
+                original={initialValues}
+                current={{
+                  assigneeId: watchedAssignee,
+                  dueDate: watchedDue instanceof Date ? localDateToKey(watchedDue) : null,
+                  weight: watchedWeight === undefined || watchedWeight === "" ? null : Number(watchedWeight),
+                  status: watchedStatus,
+                }}
+              />
+            </div>
             <DottedSeparator className="py-7" />
             <div className="flex items-center justify-between">
               <Button

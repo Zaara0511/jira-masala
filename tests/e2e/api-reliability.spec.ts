@@ -37,7 +37,13 @@ test.describe("API reliability and permissions (Phase D)", () => {
     await expect(page.getByLabel("Workspace Name")).toBeDisabled();
 
     await page.goto(`/workspaces/${workspace.$id}/members`);
-    await expect(page.getByRole("button", { name: "Actions for Alice" })).toHaveCount(0);
+    // Any member may prepare a handover for a colleague, but must not see
+    // admin or removal actions on someone else.
+    await page.getByRole("button", { name: "Actions for Alice" }).click();
+    await expect(page.getByRole("menuitem", { name: "Prepare handover" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Remove Alice" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Set as Administrator" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Actions for Carol" }).click();
     await expect(page.getByRole("menuitem", { name: "Leave workspace" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Set as Administrator" })).toHaveCount(0);

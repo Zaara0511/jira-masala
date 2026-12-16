@@ -37,6 +37,8 @@ export function headingForPath(pathname: string, projectName?: string): PageHead
       return { title: "Notifications", description: "Mentions, assignments and comments for you" };
     case "activity":
       return { title: "Activity", description: "Recent changes across this workspace" };
+    case "insights":
+      return { title: "Insights", description: "Where work is stuck, and what someone taking over needs to know" };
     default:
       return { title: "Jira Masala", description: "" };
   }
@@ -55,21 +57,23 @@ export const Navbar = () => {
   }, [title]);
 
   return (
-    <nav className="pt-4 px-6 flex items-center justify-between">
-      <div className="flex-col hidden lg:flex min-w-0">
-        <h1 className="text-2xl font-semibold truncate" title={title}>
-          {title}
-        </h1>
-        <p className="text-muted-foreground">
-          {description}
-        </p>
+    <header className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+      <div className="flex min-w-0 items-center gap-2">
+        <MobileSidebar />
+        <div className="flex min-w-0 flex-col">
+          <h1 className="truncate text-lg font-semibold lg:text-2xl" title={title}>
+            {title}
+          </h1>
+          <p className="hidden text-muted-foreground lg:block">
+            {description}
+          </p>
+        </div>
       </div>
-      <MobileSidebar />
-      <div className="flex items-center gap-x-4">
+      <div className="flex shrink-0 items-center gap-x-2 sm:gap-x-4">
         <GlobalSearch />
         <NotificationDropdown />
         <UserButton />
       </div>
-    </nav>
+    </header>
   );
 };

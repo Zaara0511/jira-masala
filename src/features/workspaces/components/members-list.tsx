@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { ArrowLeftIcon, MoreVerticalIcon } from "lucide-react";
 
@@ -14,6 +15,8 @@ import { EditDesignationModal } from "@/features/members/components/edit-designa
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, InlineError } from "@/components/inline-state";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/hooks/use-confirm";
 import { Separator } from "@/components/ui/separator";
@@ -34,13 +37,19 @@ export const MembersList = () => {
     designation?: string;
   } | null>(null);
 
-  const [ConfirmDialog, confirm] = useConfirm(
+  const router = useRouter();
+  const [ConfirmRemoveDialog, confirmRemove] = useConfirm(
     "Remove member",
-    "This member will be removed from the workspace",
+    "This member will be removed from the workspace. Their stories stay, but will show as assigned to a former member.",
     "destructive"
   );
-  
-  const { data } = useGetMembers({ workspaceId });
+  const [ConfirmLeaveDialog, confirmLeave] = useConfirm(
+    "Leave workspace",
+    "You will lose access to this workspace until someone invites you again.",
+    "destructive"
+  );
+
+  const { data, isLoading, isError, refetch } = useGetMembers({ workspaceId });
   // BUG-21: admin-only actions are hidden from members; a member can only leave.
   const { data: me, isAdmin } = useCurrentMember({ workspaceId });
   const {
@@ -60,19 +69,23 @@ export const MembersList = () => {
   };
 
   const handleDeleteMember = async (memberId: string) => {
-    const ok = await confirm();
+    const leaving = memberId === me?.$id;
+    const ok = leaving ? await confirmLeave() : await confirmRemove();
     if (!ok) return;
 
     deleteMember({ param: { memberId } }, {
       onSuccess: () => {
-        window.location.reload();
+        // Leaving: this workspace is no longer accessible, so go home.
+        // Removing someone else: the hook refreshes the list in place.
+        if (leaving) router.replace("/");
       },
     });
   }
 
   return (
     <Card className="w-full h-full border-none shadow-none">
-      <ConfirmDialog />
+      <ConfirmRemoveDialog />
+      <ConfirmLeaveDialog />
       <EditDesignationModal
         member={editingMember}
         open={!!editingMember}
@@ -88,13 +101,28 @@ export const MembersList = () => {
           </Link>
         </Button>
         <CardTitle className="text-xl font-bold">
-          Members list
+          Members
         </CardTitle>
       </CardHeader>
       <div className="px-7">
         <DottedSeparator />
       </div>
       <CardContent className="p-7">
+        {isLoading && (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading members">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center gap-2">
+                <Skeleton className="size-10 rounded-full" />
+                <div className="space-y-1.5">
+                  <Skeleton className="h-3.5 w-32" />
+                  <Skeleton className="h-3 w-44" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {isError && <InlineError message="Could not load members" onRetry={() => refetch()} />}
+        {!isLoading && !isError && data?.documents.length === 0 && <EmptyState title="No members yet" />}
         {data?.documents.map((member, index) => (
           <Fragment key={member.$id}>
             <div className="flex items-center gap-2">
@@ -119,7 +147,6 @@ export const MembersList = () => {
                 </div>
                 <p className="text-xs text-muted-foreground">{member.email}</p>
               </div>
-              {(isAdmin || member.$id === me?.$id) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -128,10 +155,15 @@ export const MembersList = () => {
                     size="icon"
                     aria-label={`Actions for ${member.name}`}
                   >
-                    <MoreVerticalIcon className="size-4 text-muted-foreground" />
+                    <MoreVerticalIcon className="size-4 text-muted-foreground" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="bottom" align="end">
+                  <DropdownMenuItem asChild className="font-medium">
+                    <Link href={`/workspaces/${workspaceId}/insights?view=handover&member=${member.$id}`}>
+                      Prepare handover
+                    </Link>
+                  </DropdownMenuItem>
                   {isAdmin && (
                   <>
                   <DropdownMenuItem
@@ -157,16 +189,17 @@ export const MembersList = () => {
                   </DropdownMenuItem>
                   </>
                   )}
+                  {(isAdmin || member.$id === me?.$id) && (
                   <DropdownMenuItem
-                    className="font-medium text-amber-700"
+                    className="font-medium text-destructive focus:text-destructive"
                     onClick={() => handleDeleteMember(member.$id)}
                     disabled={isDeletingMember}
                   >
                     {member.$id === me?.$id ? "Leave workspace" : `Remove ${member.name}`}
                   </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
-              )}
             </div>
             {index < data.documents.length - 1 && (
               <Separator className="my-2.5" />

@@ -10,7 +10,12 @@ import {
 import { TaskStatus } from "@/features/tasks/types";
 import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
-import { diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
+import { dateKeyToStorage, diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
+import type { Task } from "@/features/tasks/types";
+import { detectBottlenecks } from "@/features/insights/lib/bottlenecks";
+import { explainChangeImpact } from "@/features/insights/lib/change-impact";
+import { buildHandoverBrief } from "@/features/insights/lib/handover";
+import { loadCommentsForTasks, loadInsightContext, toInsightTask } from "@/features/insights/server/service";
 import { getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 
 interface AIUser {
@@ -96,6 +101,11 @@ export const getAITools = (
     }
 
     return member;
+  };
+
+  const projectInWorkspace = async (projectId: string, workspaceId: string) => {
+    const project = await databases.getDocument(DATABASE_ID, PROJECTS_ID, projectId).catch(() => null);
+    return !!project && (project as unknown as { workspaceId: string }).workspaceId === workspaceId;
   };
 
   return {
@@ -623,19 +633,108 @@ Rules for assignment:
 
     proposeTaskUpdate: tool({
       description:
-        "Propose an update to an existing task. This does not modify the database until the user confirms.",
+        "Propose a change to ONE existing story (status, weight, assignee or due date). This renders a review card with the current values, the proposed values and the impact on workload and deadlines. Nothing changes until the user clicks Apply. Use getTasks or getMyTasks first to find the story id, and getMembers for an assignee id. Never claim the change was made: the user applies it.",
 
       inputSchema: z.object({
-        taskId: z.string(),
-        status: z.nativeEnum(TaskStatus).optional(),
-        weight: z
-          .number()
-          .int()
-          .min(1)
-          .max(13)
-          .optional(),
-        assigneeId: z.string().optional(),
+        taskId: z.string().describe("Story id from getTasks/getMyTasks."),
+        status: z.enum(TaskStatus).optional(),
+        weight: z.number().int().min(1).max(13).optional(),
+        assigneeId: z.string().optional().describe("Member id from getMembers."),
+        dueDate: z.string().optional().describe("New due date, YYYY-MM-DD."),
+        reason: z.string().max(300).optional().describe("One sentence on why, in plain language, with no ids."),
       }),
+    }),
+
+    // ──────────────────────────────────────────────────────
+    // INSIGHTS (read-only, evidence-based)
+    // ──────────────────────────────────────────────────────
+    getBottlenecks: tool({
+      description: `Find where work is piling up in a project or the whole workspace: review queues, stories stalled in progress, overdue work concentrated on one person, open work concentrated on one person, stories due but not started, and stories assigned to people who left.
+Use it for "what's blocking us", "where are we stuck", "why is delivery slow", "what's the bottleneck".
+Each finding has evidence, the stories involved and a suggested action. Present the evidence, do not invent causes, and mention the limitations (dependencies are not tracked).`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        projectId: z.string().optional().describe("Limit to one project; omit for the whole workspace."),
+      }),
+      execute: async ({ workspaceId, projectId }) => {
+        try {
+          await checkWorkspaceAccess(workspaceId);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId });
+          return detectBottlenecks({ ...context, timeZone });
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to analyse bottlenecks" };
+        }
+      },
+    }),
+
+    getHandoverBrief: tool({
+      description: `Prepare a handover brief for one member: their open stories by urgency, what needs attention (overdue, due soon, stalled, waiting for review, open question), unanswered questions on their stories, recent discussion, recently finished work and colleagues with the lightest workload.
+Use it for "summarise what X is working on", "X is going on leave, what should someone pick up", "handover for X". Use getMembers to find the member id ("me" is isCurrentUser=true).
+Only report what the brief contains. Decisions are not recorded in the app, so never present a comment as a decision.`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        memberId: z.string().describe("Member id from getMembers."),
+        projectId: z.string().optional(),
+      }),
+      execute: async ({ workspaceId, memberId, projectId }) => {
+        try {
+          await checkWorkspaceAccess(workspaceId);
+          const target = await databases.getDocument(DATABASE_ID, MEMBERS_ID, memberId).catch(() => null);
+          if (!target || (target as unknown as AIMember & { workspaceId: string }).workspaceId !== workspaceId) {
+            return { error: "That member is not in this workspace." };
+          }
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId });
+          const comments = await loadCommentsForTasks(
+            databases,
+            workspaceId,
+            context.tasks.filter((t) => t.assigneeId === memberId).map((t) => t.id),
+          );
+          return buildHandoverBrief({ ...context, memberId, comments, timeZone });
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to prepare the handover brief" };
+        }
+      },
+    }),
+
+    explainChangeImpact: tool({
+      description: `Work out what a change to a story would do BEFORE anyone makes it: workload before/after for the people involved (reassignment), and deadline effects (due date or status). Read-only.
+Use it for "what happens if I move X to Ben", "can we pull the deadline of X to Friday", "what if X is done". Say which effects are calculated and which are estimates, and that dependencies are not tracked. If the user then wants the change, call proposeTaskUpdate.`,
+      inputSchema: z.object({
+        taskId: z.string(),
+        assigneeId: z.string().optional(),
+        dueDate: z.string().optional().describe("YYYY-MM-DD"),
+        weight: z.number().int().min(1).max(13).optional(),
+        status: z.enum(TaskStatus).optional(),
+      }),
+      execute: async ({ taskId, ...change }) => {
+        try {
+          const task = (await databases.getDocument(DATABASE_ID, TASKS_ID, taskId).catch(() => null)) as unknown as (AITask & { workspaceId: string; $createdAt: string; $updatedAt: string }) | null;
+          if (!task) return { error: "Story not found." };
+          await checkWorkspaceAccess(task.workspaceId);
+          const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false });
+          if (change.assigneeId && !context.memberNames.has(change.assigneeId)) {
+            return { error: "That assignee is not a member of this workspace." };
+          }
+          const due = change.dueDate ? toDateKey(change.dueDate) : undefined;
+          if (change.dueDate && !due) return { error: "The due date is not a valid YYYY-MM-DD date." };
+          const impact = explainChangeImpact({
+            task: toInsightTask(task as unknown as Task),
+            change: { ...change, ...(due ? { dueDate: dateKeyToStorage(due) } : {}) },
+            workspaceTasks: context.tasks,
+            memberNames: context.memberNames,
+            timeZone,
+          });
+          return impact;
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to work out the impact" };
+        }
+      },
     }),
   };
 };

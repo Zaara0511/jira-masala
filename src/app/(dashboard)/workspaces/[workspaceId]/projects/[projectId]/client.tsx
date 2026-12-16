@@ -8,6 +8,7 @@ import { useGetProject } from "@/features/projects/api/use-get-project";
 import { ProjectAvatar } from "@/features/projects/components/project-avatar";
 import { TaskViewSwitcher } from "@/features/tasks/components/task-view-switcher";
 import { ProjectHealth } from "@/features/projects/components/project-health";
+import { BottleneckPanel } from "@/features/insights/components/bottleneck-panel";
 
 import { Button } from "@/components/ui/button";
 import { PageError } from "@/components/page-error";
@@ -53,6 +54,8 @@ export const ProjectIdClient = () => {
       </div>
 
       <ProjectHealth projectId={projectId} />
+
+      <BottleneckPanel workspaceId={project.workspaceId} projectId={project.$id} />
 
       <TaskViewSwitcher hideProjectFilter />
     </div>

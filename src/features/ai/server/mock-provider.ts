@@ -18,6 +18,9 @@ import type {
  *   "create a story named "X" in project "P" due YYYY-MM-DD status S weight N assigned to me"
  *       → getProjects, getMembers, then proposeStory with those fields
  *   "what is assigned to me"  → getMyTasks, then a list with the due dates
+ *   "what is blocking"        → getBottlenecks, then the headline and evidence
+ *   "handover for me"         → getMembers, getHandoverBrief, then the counts
+ *   "move story "X" to review" → getTasks, then proposeTaskUpdate (IN_REVIEW)
  *   "slow"                    → waits MOCK_AI_SLOW_MS (default 120 s)
  *   anything else             → a short text reply
  */
@@ -161,6 +164,38 @@ export function createMockModel(): LanguageModelV4 {
         const tasks = (result.value ?? []) as Array<{ name: string; dueDate: string | null }>;
         const lines = tasks.map((t) => `- ${t.name} — Due Date: ${t.dueDate ?? "none"}`).join("\n");
         return { stream: stream(textReply(tasks.length ? lines : "You have no assigned stories.")) };
+      }
+
+      if (lower.includes("what is blocking")) {
+        if (!result) return { stream: stream(toolCall("getBottlenecks", { workspaceId })) };
+        const report = result.value as { headline?: string; bottlenecks?: Array<{ evidence: string[] }>; error?: string };
+        if (report?.error) return { stream: stream(textReply(`I could not check: ${report.error}`)) };
+        const evidence = report?.bottlenecks?.[0]?.evidence?.join(" ") ?? "";
+        return { stream: stream(textReply(`${report?.headline ?? ""} ${evidence}`.trim())) };
+      }
+
+      if (lower.includes("handover for me")) {
+        if (!result) return { stream: stream(toolCall("getMembers", { workspaceId })) };
+        if (result.toolName === "getMembers") {
+          const me = ((result.value ?? []) as Array<{ id: string; isCurrentUser?: boolean }>).find((m) => m.isCurrentUser);
+          return { stream: stream(toolCall("getHandoverBrief", { workspaceId, memberId: me?.id ?? "" })) };
+        }
+        const brief = result.value as { counts?: { open: number; overdue: number; unansweredQuestions: number }; error?: string };
+        if (brief?.error) return { stream: stream(textReply(`I could not prepare it: ${brief.error}`)) };
+        return {
+          stream: stream(textReply(`Open: ${brief?.counts?.open}, overdue: ${brief?.counts?.overdue}, open questions: ${brief?.counts?.unansweredQuestions}.`)),
+        };
+      }
+
+      const moveMatch = userText.match(/move story "([^"]+)" to review/i);
+      if (moveMatch) {
+        if (!result) return { stream: stream(toolCall("getTasks", { workspaceId })) };
+        if (result.toolName === "getTasks") {
+          const task = ((result.value ?? []) as Array<{ id: string; name: string }>).find((t) => t.name === moveMatch[1]);
+          if (!task) return { stream: stream(textReply("I could not find that story.")) };
+          // UI-only tool: the turn ends here and the card takes over.
+          return { stream: stream(toolCall("proposeTaskUpdate", { taskId: task.id, status: "IN_REVIEW", reason: "The work is ready for review." })) };
+        }
       }
 
       return { stream: stream(textReply("Mock reply.")) };

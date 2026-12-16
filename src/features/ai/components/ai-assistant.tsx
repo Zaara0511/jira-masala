@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 
 import { cn } from "@/lib/utils";
 import { browserTimeZone } from "@/lib/dates";
+import { TaskUpdatePreview, type TaskUpdateProposal } from "./task-update-preview";
 import { TaskGenerationPreview, type TaskProposal } from "./task-generation-preview";
 import { StoryPlanPreview, type StoryPlanProposal } from "./story-plan-preview";
 
@@ -110,6 +111,9 @@ const TOOL_LABELS: Record<string, string> = {
   getMembers: "Looking up members",
   getMembersWithWorkload: "Checking team workload",
   getProjectHealth: "Analysing project health",
+  getBottlenecks: "Looking for bottlenecks",
+  getHandoverBrief: "Preparing a handover brief",
+  explainChangeImpact: "Working out the impact",
 };
 
 /** After this long without a finished reply, offer to stop (BUG-14). */
@@ -118,7 +122,7 @@ const SLOW_RESPONSE_MS = 20_000;
 type AnyPart = { type: string; state?: string; text?: string; toolCallId?: string; input?: unknown; errorText?: string };
 
 const isProposalPart = (part: AnyPart) =>
-  part.type === "tool-proposeStory" || part.type === "tool-proposeStoryPlan";
+  part.type === "tool-proposeStory" || part.type === "tool-proposeStoryPlan" || part.type === "tool-proposeTaskUpdate";
 
 const isPending = (part: AnyPart) =>
   part.state === "input-streaming" || part.state === "input-available";
@@ -387,7 +391,12 @@ export const AIAssistant = () => {
                     {/* BUG-31: proposal cards use the full panel width. */}
                     {proposalParts.map((part) => (
                       <div key={part.toolCallId} className="w-full min-w-0">
-                        {part.type === "tool-proposeStory" ? (
+                        {part.type === "tool-proposeTaskUpdate" ? (
+                          <TaskUpdatePreview
+                            proposal={part.input as TaskUpdateProposal}
+                            proposalId={part.toolCallId ?? `${message.id}-update`}
+                          />
+                        ) : part.type === "tool-proposeStory" ? (
                           <TaskGenerationPreview
                             proposal={part.input as TaskProposal}
                             proposalId={part.toolCallId ?? `${message.id}-story`}
