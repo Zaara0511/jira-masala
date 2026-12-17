@@ -112,6 +112,15 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
     enabled: isTable,
   });
   const boardList = useGetTasks({ ...filters, enabled: !isTable });
+
+  // A link to a page past the end (e.g. ?page=3 with a narrower filter)
+  // shows the last page instead of an empty one.
+  const tableTotal = tablePage.data?.total;
+  useEffect(() => {
+    if (!isTable || tableTotal === undefined || tablePage.isPlaceholderData) return;
+    const lastPage = Math.max(1, Math.ceil(tableTotal / TABLE_PAGE_SIZE));
+    if (page > lastPage) setPage(lastPage);
+  }, [isTable, tableTotal, page, setPage, tablePage.isPlaceholderData]);
   const active = isTable ? tablePage : boardList;
   const tasks = active.data;
   const isLoadingTasks = active.isLoading;

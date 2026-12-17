@@ -1,7 +1,7 @@
 "use client";
 
+import { Logo } from "@/components/logo";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ const AuthLayout = ({ children }: AuthLayoutProps) => {
         <nav className="flex justify-between items-center">
           {/* BUG-32: reserve the logo's box and load it eagerly (no layout shift). */}
           <div className="relative h-14 w-[152px] shrink-0">
-            <Image src="/logo.svg" alt="Jira-Masala" width={152} height={56} priority />
+            <Logo className="h-14" />
           </div>
           <Button asChild variant="secondary">
             <Link href={isSignIn ? "/sign-up" : "/sign-in"}>

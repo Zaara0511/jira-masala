@@ -29,6 +29,12 @@ import { useGetProjectHealth } from "../api/use-get-project-health";
 
 interface ProjectHealthDashboardProps {
   projectId: string;
+  /**
+   * Show the "Top Risks" list. The project page hides it because the
+   * Bottleneck Finder next to it reports the same situations with evidence
+   * and linked stories; showing both repeated every risk twice.
+   */
+  showRisks?: boolean;
 }
 
 /**
@@ -85,7 +91,7 @@ const HealthMetric = ({
   </div>
 );
 
-export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
+export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDashboardProps) => {
   const params = useParams();
   const workspaceId = params.workspaceId as string;
 
@@ -237,6 +243,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
           />
         </div>
 
+        {showRisks && (<>
         <DottedSeparator />
 
         {/* ── Top risks ───────────────────────────────────────────── */}
@@ -288,6 +295,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
             </ul>
           )}
         </section>
+        </>)}
 
         <DottedSeparator />
 

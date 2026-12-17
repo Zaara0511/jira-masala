@@ -1,5 +1,5 @@
+import { Logo } from "@/components/logo";
 import Link from "next/link";
-import Image from "next/image";
 
 /** Public layout for the legal pages (BUG-19); no sign-in required. */
 const LegalLayout = ({ children }: { children: React.ReactNode }) => (
@@ -7,7 +7,7 @@ const LegalLayout = ({ children }: { children: React.ReactNode }) => (
     <div className="mx-auto max-w-3xl p-4">
       <nav className="flex justify-between items-center py-2">
         <Link href="/" aria-label="Jira-Masala home" className="relative h-14 w-[152px]">
-          <Image src="/logo.svg" alt="Jira-Masala" width={152} height={56} priority />
+          <Logo className="h-14" />
         </Link>
         <div className="flex gap-4 text-sm">
           <Link href="/privacy" className="hover:underline">Privacy</Link>

@@ -46,7 +46,7 @@ test.describe("Analytics and health (Phase C)", () => {
 
   test("BUG-09: an empty project shows an empty state, not 100% / Healthy", async ({ page, context, emulator }) => {
     const { workspace, project } = await seedAlice(emulator, context);
-    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}`);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=health`);
     await expect(page.getByText("No stories yet. Health, risks and workload appear once this project has stories.")).toBeVisible();
     await expect(page.getByText("100%")).toHaveCount(0);
     await expect(page.getByText("Nothing pending")).toHaveCount(0);
@@ -58,7 +58,7 @@ test.describe("Analytics and health (Phase C)", () => {
     for (let i = 0; i < 4; i++) await emulator.task({ ...base, name: `Todo ${i}`, status: "TODO", weight: 2 });
     await emulator.task({ ...base, name: "Review", status: "IN_REVIEW", weight: 2 });
 
-    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}`);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=health`);
     const metric = (label: string) => page.locator("div.rounded-lg.border", { has: page.getByText(label, { exact: true }) }).locator("p").nth(1);
     await expect(metric("Backlog")).toHaveText("0");
     await expect(metric("To do")).toHaveText("4");

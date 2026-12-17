@@ -114,6 +114,7 @@ const TOOL_LABELS: Record<string, string> = {
   getBottlenecks: "Looking for bottlenecks",
   getHandoverBrief: "Preparing a handover brief",
   explainChangeImpact: "Working out the impact",
+  getDependencies: "Checking dependencies",
 };
 
 /** After this long without a finished reply, offer to stop (BUG-14). */

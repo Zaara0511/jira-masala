@@ -24,17 +24,19 @@ interface BottleneckPanelProps {
   projectId?: string;
   /** Show only the top N findings (expandable). */
   limit?: number;
+  /** Hide the status counts when the page already shows them (project page). */
+  showSnapshot?: boolean;
 }
 
-export const BottleneckPanel = ({ workspaceId, projectId, limit = 3 }: BottleneckPanelProps) => {
+export const BottleneckPanel = ({ workspaceId, projectId, limit = 3, showSnapshot = true }: BottleneckPanelProps) => {
   const { data, isLoading, isError, error, refetch } = useGetBottlenecks({ workspaceId, projectId });
   const [showAll, setShowAll] = useState(false);
 
   return (
     <SectionCard
       id={`bottlenecks-${projectId ?? "workspace"}`}
-      title="Bottlenecks"
-      description="Where work is waiting, based on story status, due dates and recorded status changes."
+      title="Risks and bottlenecks"
+      description="Where work is waiting, based on status, due dates, recorded status changes and “blocked by” links."
     >
       {isLoading ? (
         <div className="space-y-2" aria-busy="true" aria-label="Analysing bottlenecks">
@@ -46,7 +48,7 @@ export const BottleneckPanel = ({ workspaceId, projectId, limit = 3 }: Bottlenec
         <InlineError message={error?.message ?? "Could not analyse bottlenecks"} onRetry={() => refetch()} />
       ) : (
         <div className="space-y-3">
-          <Snapshot report={data} />
+          {showSnapshot && <Snapshot report={data} />}
           {data.bottlenecks.length === 0 ? (
             <EmptyState icon={CircleCheck} title={data.headline} description="Checked: review queue, stalled work, overdue and open-work concentration, due-but-not-started stories and unowned stories." />
           ) : (

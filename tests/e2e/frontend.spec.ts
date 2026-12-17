@@ -208,9 +208,11 @@ test.describe("Frontend and UX (Phase E)", () => {
     await expect(page.getByPlaceholder("Enter your name")).toHaveAttribute("autocomplete", "name");
     await expect(page.getByPlaceholder("Enter email address")).toHaveAttribute("autocomplete", "email");
     await expect(page.getByPlaceholder("Enter your password")).toHaveAttribute("autocomplete", "new-password");
-    const logo = page.getByAltText("Jira-Masala");
-    await expect(logo).not.toHaveAttribute("loading", "lazy");
-    const box = await logo.evaluate((img) => img.parentElement!.getBoundingClientRect().height);
+    // The logo is an inline SVG (Phase 1, so it follows dark mode): nothing
+    // to download, and a fixed height, so the header never shifts.
+    const logo = page.getByRole("img", { name: "Jira-Masala" });
+    await expect(logo).toBeVisible();
+    const box = await logo.evaluate((svg) => svg.getBoundingClientRect().height);
     expect(box).toBe(56);
   });
 

@@ -6,6 +6,7 @@ import { TaskOverview } from "@/features/tasks/components/task-overview";
 import { TaskBreadcrumbs } from "@/features/tasks/components/task-breadcrumbs";
 import { TaskDescription } from "@/features/tasks/components/task-description";
 import { CommentsSection } from "@/features/comments/components/comments-section";
+import { StoryDependencies } from "@/features/dependencies/components/story-dependencies";
 
 import { PageError } from "@/components/page-error";
 import { PageLoader } from "@/components/page-loader";
@@ -30,6 +31,9 @@ export const TaskIdClient = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <TaskOverview task={data} />
         <TaskDescription task={data} />
+        <div className="lg:col-span-2">
+          <StoryDependencies taskId={data.$id} taskName={data.name} workspaceId={data.workspaceId} projectId={data.projectId} />
+        </div>
         <CommentsSection projectId={data.projectId} />
       </div>
     </div>

@@ -46,6 +46,9 @@ import { Sparkles } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { X } from "lucide-react";
+import { StoryPicker } from "@/features/dependencies/components/story-picker";
+import { useCreateDependency } from "@/features/dependencies/api/use-dependencies";
 import { ESTIMATE_OPTIONS } from "@/lib/story-scales";
 import { PrioritySelect } from "./story-fields";
 import { TaskPriority } from "../types";
@@ -56,6 +59,9 @@ const ESTIMATES = ESTIMATE_OPTIONS.map((o) => ({ value: o.value, label: o.label.
 export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
   const { mutate, isPending } = useCreateTask();
+  const { mutateAsync: addDependency } = useCreateDependency();
+  // Stories this new story waits on; linked right after it is created.
+  const [blockers, setBlockers] = useState<Array<{ id: string; name: string }>>([]);
 
   const [aiPrompt, setAiPrompt] = useState("");
 
@@ -176,7 +182,11 @@ Only propose the story so the form can be auto-filled.`,
 
   const onSubmit = (values: TaskFormValues) => {
     mutate({ json: { ...values, dueDate: localDateToKey(values.dueDate), workspaceId } }, {
-      onSuccess: () => {
+      onSuccess: async ({ data }) => {
+        // Link the chosen blockers now that the story exists. A failure is
+        // reported by the hook's toast; the story itself is already saved.
+        await Promise.allSettled(blockers.map((b) => addDependency({ json: { blockerId: b.id, blockedId: data.$id } })));
+        setBlockers([]);
         form.reset();
         onCancel?.();
       }
@@ -463,6 +473,33 @@ Only propose the story so the form can be auto-filled.`,
                     </FormItem>
                   )}
                 />
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-2">Blocked by</p>
+                  <p className="mb-2 text-xs text-muted-foreground">Stories that must be finished first (optional).</p>
+                  {blockers.length > 0 && (
+                    <ul className="mb-2 flex flex-wrap gap-1.5" aria-label="Blocked by">
+                      {blockers.map((b) => (
+                        <li key={b.id} className="inline-flex items-center gap-1 rounded-md border bg-muted px-2 py-1 text-xs">
+                          {b.name}
+                          <button
+                            type="button"
+                            className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => setBlockers((list) => list.filter((x) => x.id !== b.id))}
+                            aria-label={`Remove blocker ${b.name}`}
+                          >
+                            <X className="size-3" aria-hidden />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <StoryPicker
+                    workspaceId={workspaceId}
+                    exclude={blockers.map((b) => b.id)}
+                    label="Add blocker"
+                    onPick={(story) => setBlockers((list) => (list.some((x) => x.id === story.id) ? list : [...list, story]))}
+                  />
+                </div>
               </div>
             </section>
 

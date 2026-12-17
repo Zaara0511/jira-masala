@@ -9,14 +9,17 @@ test.describe("Insights: bottlenecks, handover, change impact", () => {
       await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name, status: "IN_REVIEW" });
     }
     await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}`);
+    // Risks live on the project's "Health & risks" tab (Phase 1 layout).
+    await page.getByRole("tab", { name: "Health & risks" }).click();
+    await expect(page).toHaveURL(/tab=health/);
 
-    const panel = page.getByRole("region", { name: "Bottlenecks" });
+    const panel = page.getByRole("region", { name: "Risks and bottlenecks" });
     await expect(panel.getByText("Work is waiting for review.", { exact: false }).first()).toBeVisible();
     await expect(panel.getByText(/3 stories waiting in review, against 0 stories in progress/)).toBeVisible();
     // Fresh stories, none due soon: a queue, but not yet urgent.
     await expect(panel.locator("summary").first()).toContainText("Medium severity");
     await expect(panel.getByText(/Suggested action/)).toBeVisible();
-    await expect(panel.getByText(/Dependencies between stories are not recorded/)).toBeVisible();
+    await expect(panel.getByText(/No dependencies are recorded here/)).toBeVisible();
 
     await panel.getByRole("link", { name: "Search UI" }).click();
     await expect(page).toHaveURL(new RegExp(`/tasks/`));
@@ -25,8 +28,8 @@ test.describe("Insights: bottlenecks, handover, change impact", () => {
   test("a healthy project says no bottleneck was found", async ({ page, context, emulator }) => {
     const { workspace, member, project } = await seedAlice(emulator, context);
     await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Calm", status: "TODO" });
-    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}`);
-    await expect(page.getByRole("region", { name: "Bottlenecks" }).getByText(/No bottleneck found/)).toBeVisible();
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=health`);
+    await expect(page.getByRole("region", { name: "Risks and bottlenecks" }).getByText(/No bottleneck found/)).toBeVisible();
   });
 
   test("the Insights page builds a handover brief with an unanswered question", async ({ page, context, emulator }) => {

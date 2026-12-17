@@ -9,6 +9,7 @@ import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { EditTaskForm } from "./edit-task-form";
+import { StoryDependencies } from "@/features/dependencies/components/story-dependencies";
 
 import { useGetTask } from "../api/use-get-task";
 
@@ -68,11 +69,23 @@ export const EditTaskFormWrapper = ({
   }
 
   return (
-    <EditTaskForm
-      onCancel={onCancel}
-      initialValues={initialValues}
-      projectOptions={projectOptions ?? []}
-      memberOptions={memberOptions ?? []}
-    />
+    <div>
+      <EditTaskForm
+        onCancel={onCancel}
+        initialValues={initialValues}
+        projectOptions={projectOptions ?? []}
+        memberOptions={memberOptions ?? []}
+      />
+      <div className="px-7 pb-7">
+        <p className="mb-2 text-xs text-muted-foreground">Dependency changes are saved immediately.</p>
+        <StoryDependencies
+          compact
+          taskId={initialValues.$id}
+          taskName={initialValues.name}
+          workspaceId={initialValues.workspaceId}
+          projectId={initialValues.projectId}
+        />
+      </div>
+    </div>
   );
 };

@@ -86,6 +86,37 @@ export const ChangeImpactPreview = ({ taskId, original, current }: ChangeImpactP
           ))}
         </ul>
       )}
+      {data && (data.dependencies.direct.length > 0 || data.dependencies.downstream.length > 0) && (
+        <div className="mt-2 space-y-1.5 border-t pt-2">
+          {data.dependencies.direct.length > 0 && (
+            <div>
+              <h4 className="text-xs font-semibold text-muted-foreground">Waiting on this story directly</h4>
+              <ul className="text-xs">
+                {data.dependencies.direct.map((d) => (
+                  <li key={d.id}>
+                    {d.name}
+                    {d.dueDate && <span className="text-muted-foreground"> · due {d.dueDate}</span>}
+                    {d.dueBeforeBlocker && <span className="font-medium text-destructive"> · due before this story</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {data.dependencies.downstream.length > 0 && (
+            <div>
+              <h4 className="text-xs font-semibold text-muted-foreground">Further down the chain (may be affected)</h4>
+              <ul className="text-xs">
+                {data.dependencies.downstream.map((d) => (
+                  <li key={d.id}>
+                    {d.name} <span className="text-muted-foreground">· {d.distance} steps away</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Other stories are not changed automatically.</p>
+        </div>
+      )}
       {data && <p className="mt-2 text-xs text-muted-foreground">{data.limitations[0]}</p>}
     </section>
   );

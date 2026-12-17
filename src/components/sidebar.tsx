@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Logo } from "@/components/logo";
 import Link from "next/link";
 
 import { Projects } from "./projects";
@@ -10,7 +10,7 @@ export const Sidebar = () => {
   return (
     <aside className="h-full bg-muted p-4 w-full">
       <Link href="/">
-        <Image src="/logo.svg" alt="Jira-Masala" width={164} height={48} />
+        <Logo className="h-12" />
       </Link>
       <DottedSeparator className="my-4" />
       <WorkspaceSwitcher />

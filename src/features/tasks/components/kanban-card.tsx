@@ -8,6 +8,7 @@ import { DottedSeparator } from "@/components/dotted-separator";
 import { TaskDate } from "./task-date";
 import { TaskActions } from "./task-actions";
 import { TaskEstimateBadge, TaskPriorityBadge } from "./story-badges";
+import { DependencyIndicator } from "./dependency-indicator";
 
 import { PopulatedTask, Task } from "../types";
 
@@ -20,7 +21,10 @@ export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
   return (
     <div className="bg-card text-card-foreground p-2.5 mb-1.5 rounded shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-x-2">
-        <p className="text-sm line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={task.name}>{task.name}</p>
+        <div className="min-w-0 space-y-1">
+          <p className="text-sm line-clamp-2 [overflow-wrap:anywhere]" title={task.name}>{task.name}</p>
+          <DependencyIndicator task={task} />
+        </div>
         <TaskActions id={task.$id} projectId={task.projectId}>
           <button
             type="button"
