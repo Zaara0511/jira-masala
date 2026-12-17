@@ -4,24 +4,24 @@ Source: [PRODUCT_EVALUATION_AND_ROADMAP.md](PRODUCT_EVALUATION_AND_ROADMAP.md).
 
 - **Priority:** P0 = correctness, P1 = Tier 1, P2 = Tier 2, P3 = Tier 3, P4 = Tier 4.
 - **Complexity:** L, M or H.
-- **Status:** every item is **Proposed** until approved.
+- **Status:** Proposed until approved. Phase 1 items are marked Done or Partly done (see `PHASE_1_IMPLEMENTATION_REPORT.md`).
 
 ## P0: Correctness
 
 | ID | Name | Problem | Expected outcome | Priority | Complexity | Dependencies | Status |
 |---|---|---|---|---|---|---|---|
-| JM-000 | Priority / Estimate split | `weight` means size in forms, priority in badges and the health engine, and defaults to 1 or 3 depending on the code path. Weights 8 and 13 show as "Unweighted" | Separate `priority` and `estimate` fields, one shared scale module, and a migration (dry-run by default). **Needs your decision on the mapping of existing values** | P0 | M | Staging Appwrite project | Proposed |
-| JM-001 | Done is never overdue | Finished stories display "Overdue" on the dashboard and in the table | Due-date display respects status everywhere | P0 | L | None | Proposed |
-| JM-002 | Dark-mode finish | Logo text invisible in dark mode; secondary components still use fixed greys | Dark mode visually reviewed and promotable | P0 | L | None | Proposed |
+| JM-000 | Priority / Estimate split | `weight` means size in forms, priority in badges and the health engine, and defaults to 1 or 3 depending on the code path. Weights 8 and 13 show as "Unweighted" | Separate `priority` and `estimate` fields, one shared scale module, and a migration (dry-run by default). **Needs your decision on the mapping of existing values** | P0 | M | Staging Appwrite project | Done (Phase 1): no mapping needed. `weight` stays the estimate, unchanged; `priority` is new and starts empty |
+| JM-001 | Done is never overdue | Finished stories display "Overdue" on the dashboard and in the table | Due-date display respects status everywhere | P0 | L | None | Done (Phase 1) |
+| JM-002 | Dark-mode finish | Logo text invisible in dark mode; secondary components still use fixed greys | Dark mode visually reviewed and promotable | P0 | L | None | Partly done (Phase 1: logo fixed; full dark-mode pass pending) |
 | JM-003 | Live deploy matches `main` | The OAuth symptom suggests Render runs a build older than `a4da226` | Verified deploy source and auto-deploy settings | P0 | L | Render access (manual) | Proposed |
-| JM-004 | Server-side pagination | `GET /api/tasks` loads every story into memory | Cursor pagination; table and Kanban load incrementally | P0 | M | None | Proposed |
+| JM-004 | Server-side pagination | `GET /api/tasks` loads every story into memory | Cursor pagination; table and Kanban load incrementally | P0 | M | None | Done for the table (Phase 1); board and calendar use a bounded list (1,000) with a notice |
 
 ## P1: High impact, practical
 
 | ID | Name | Problem | Expected outcome | Priority | Complexity | Dependencies | Status |
 |---|---|---|---|---|---|---|---|
-| JM-101 | **Story dependencies (blocked by)** | Bottlenecks, Change Impact, Handover and the AI all state "dependencies not recorded" | Link and unlink with cycle prevention; blocked badges; blocked-chain bottleneck rule; downstream deadline warnings in Change Impact; AI story plans persist `dependsOn` | P1 (**recommended first**) | M | Staging collection `dependencies` | Proposed |
-| JM-102 | Project page restructure and story side panel | The project page is about 4,200 px, with Health and Bottlenecks duplicating facts | Board, Health & Insights and Activity tabs; merged risks panel; stories open in a side sheet | P1 | L–M | None | Proposed |
+| JM-101 | **Story dependencies (blocked by)** | Bottlenecks, Change Impact, Handover and the AI all state "dependencies not recorded" | Link and unlink with cycle prevention; blocked badges; blocked-chain bottleneck rule; downstream deadline warnings in Change Impact; AI story plans persist `dependsOn` | P1 (**recommended first**) | M | Staging collection `dependencies` | Done (Phase 1), except AI story plans saving `dependsOn` as links (pending) |
+| JM-102 | Project page restructure and story side panel | The project page is about 4,200 px, with Health and Bottlenecks duplicating facts | Board, Health & Insights and Activity tabs; merged risks panel; stories open in a side sheet | P1 | L–M | None | Done (Phase 1: tabs and summary; story side panel pending) |
 | JM-103 | Review requests | Review-queue findings can't say who should act | `reviewerId`, a review-requested notification, a "Waiting on me" view, and review queues grouped by reviewer | P1 | L–M | Staging attribute | Proposed |
 | JM-104 | Parent/child stories | AI story plans create unlinked stories; no roll-up | `parentId`, a subtask list, parent progress, and story plans that set the parent | P1 | L–M | Staging attribute | Proposed |
 | JM-105 | Story keys (`JM-123`) | Stories have no human-readable reference | Atomic per-project keys shown everywhere and searchable | P1 | L–M | Staging attributes | Proposed |

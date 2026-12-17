@@ -29,3 +29,22 @@ A running log of checkpoints, so work can be resumed safely after an interruptio
 8. Tests, docs, final validation.
 
 Checkpoints are added below as each part is committed.
+
+## Checkpoint 1: part 1 committed (`b0b8af5`)
+
+Priority / estimate split, "done is never overdue", and server-side pagination. Vitest 173/173.
+
+## Checkpoint 2: Phase 1 complete (2026-12-17)
+
+- Story Dependency Engine: data model, API, graph engine, UI and map.
+- Dependencies wired into the Bottleneck Finder, Change Impact, Handover and the AI assistant.
+- Project page tabs and summary, and the dark-mode logo.
+- Final checks:
+  - tsc 0 errors;
+  - lint clean;
+  - Vitest 214/214 (20 files);
+  - build OK;
+  - Playwright 63/63;
+  - `npm audit --omit=dev`: 0 vulnerabilities.
+- Not pushed. No production Appwrite or environment change.
+- Next: Phase 1.1 (persist AI story-plan `dependsOn`, story side panel, staging schema verification), then Phase 2 (flow metrics and the forecast). See `PHASE_1_IMPLEMENTATION_REPORT.md` §9.

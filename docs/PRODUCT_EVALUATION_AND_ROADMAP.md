@@ -8,6 +8,12 @@ Method:
 
 No application code, schema or environment was changed for this review.
 
+> **Update, Phase 1 (2026-12-17):** delivered, and verified locally against the emulator. See [PHASE_1_IMPLEMENTATION_REPORT.md](PHASE_1_IMPLEMENTATION_REPORT.md).
+> - Tier 0 items 0.1, 0.2 and 0.5 are done; 0.3 is partly done (logo); 0.4 needs Render access.
+> - JM-101 Story dependencies is done, and is wired into the Bottleneck Finder, Change Impact, Handover and the AI assistant.
+> - JM-102 is done for the tabs and summary.
+> - The ratings below are the **pre-Phase-1** baseline and have not been re-scored.
+
 ---
 
 ## 1. Executive summary
