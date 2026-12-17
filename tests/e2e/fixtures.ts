@@ -42,6 +42,16 @@ export class Emulator {
     return (await res.json()) as Doc[];
   }
 
+  /** Choose who "signs in at Google", and which hosts Appwrite accepts as redirect targets. */
+  async oauthUser(userId: string | null, allowedHosts?: string[]) {
+    await this.request.post(`${EMULATOR_URL}/__emulator/oauth-user`, { data: { userId, allowedHosts } });
+  }
+
+  async oauthRequests() {
+    const res = await this.request.get(`${EMULATOR_URL}/__emulator/oauth-requests`);
+    return (await res.json()) as Array<{ provider: string; success: string; failure: string }>;
+  }
+
   async workspace(name: string, admin: Doc) {
     const workspace = await this.insert("workspaces", { name, userId: admin.$id, imageUrl: "", inviteCode: "ABC123" });
     const member = await this.insert("members", { workspaceId: workspace.$id, userId: admin.$id, role: "ADMIN" });

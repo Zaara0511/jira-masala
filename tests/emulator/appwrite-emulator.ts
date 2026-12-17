@@ -168,8 +168,21 @@ export class AppwriteEmulator {
   faults: Array<(method: string, path: string) => EmulatorError | null> = [];
   /** Requests seen, for assertions such as "the model was not called". */
   log: Array<{ method: string; path: string }> = [];
+  /**
+   * Simulated OAuth (createOAuth2Token). Real Appwrite only accepts success
+   * and failure URLs on hosts registered as Web platforms; the same check is
+   * applied here so a wrong host (e.g. localhost:10000 in production) fails
+   * the way it would against the real server.
+   */
+  oauthAllowedHosts = new Set<string>(["localhost"]);
+  oauthRequests: Array<{ provider: string; success: string; failure: string }> = [];
+  /** The account that "signs in at Google"; created on demand when unset. */
+  oauthUserId: string | null = null;
 
   reset() {
+    this.oauthRequests = [];
+    this.oauthUserId = null;
+    this.oauthAllowedHosts = new Set(["localhost"]);
     this.collections.clear();
     this.users.clear();
     this.sessions.clear();
@@ -377,6 +390,26 @@ export class AppwriteEmulator {
       return undefined;
     }
 
+    // ── OAuth2 token flow (simulated provider) ──
+    if (method === "GET" && (m = path.match(/^\/account\/tokens\/oauth2\/([a-z0-9]+)$/))) {
+      const success = url.searchParams.get("success") ?? "";
+      const failure = url.searchParams.get("failure") ?? "";
+      for (const [name, value] of [["success", success], ["failure", failure]] as const) {
+        let parsed: URL;
+        try {
+          parsed = new URL(value);
+        } catch {
+          throw new EmulatorError(400, "general_argument_invalid", `Invalid \`${name}\` param: URL must be absolute`);
+        }
+        if (!this.oauthAllowedHosts.has(parsed.hostname)) {
+          throw new EmulatorError(400, "general_argument_invalid", `Invalid \`${name}\` param: URL host must be one of: ${Array.from(this.oauthAllowedHosts).join(", ")}`);
+        }
+      }
+      this.oauthRequests.push({ provider: m[1], success, failure });
+      const consent = new URL(`/v1/__emulator/oauth2/consent?id=${this.oauthRequests.length - 1}`, url.origin);
+      return new Response(null, { status: 302, headers: { location: consent.toString() } });
+    }
+
     // ── Users (admin) ──
     if ((m = path.match(/^\/users\/([^/]+)$/)) && method === "GET") {
       this.requireKey(request);
@@ -514,6 +547,46 @@ export class AppwriteEmulator {
   }
 
   private async control(method: string, path: string, request: Request) {
+    const oauthMatch = path.match(/^\/__emulator\/oauth2\/(consent|approve|deny)$/);
+    if (method === "GET" && oauthMatch) {
+      const url = new URL(request.url);
+      const id = Number(url.searchParams.get("id"));
+      const pending = this.oauthRequests[id];
+      if (!pending) throw new EmulatorError(404, "general_route_not_found", "Unknown OAuth request");
+      if (oauthMatch[1] === "consent") {
+        const html = `<!doctype html><html><head><title>Simulated ${pending.provider} sign-in</title></head><body>
+<h1>Sign in with ${pending.provider}</h1>
+<a href="/v1/__emulator/oauth2/approve?id=${id}">Continue</a>
+<a href="/v1/__emulator/oauth2/deny?id=${id}">Cancel</a>
+</body></html>`;
+        return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      if (oauthMatch[1] === "deny") {
+        const target = new URL(pending.failure);
+        target.searchParams.set("error", JSON.stringify({ message: "The user cancelled the sign-in.", code: 401, type: "user_oauth2_cancelled" }));
+        return new Response(null, { status: 302, headers: { location: target.toString() } });
+      }
+      let userId = this.oauthUserId;
+      if (!userId || !this.users.has(userId)) {
+        userId = this.createUser({ name: "Google User", email: `google.user.${Date.now()}@example.com` }).$id;
+      }
+      const secret = `oauth-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+      this.tokens.set(secret, userId);
+      // Appwrite appends userId and secret to the success URL.
+      const target = new URL(pending.success);
+      target.searchParams.set("userId", userId);
+      target.searchParams.set("secret", secret);
+      return new Response(null, { status: 302, headers: { location: target.toString() } });
+    }
+    if (method === "POST" && path === "/__emulator/oauth-user") {
+      const b = await this.body(request);
+      this.oauthUserId = b.userId ? String(b.userId) : null;
+      if (Array.isArray(b.allowedHosts)) this.oauthAllowedHosts = new Set(b.allowedHosts.map(String));
+      return { ok: true };
+    }
+    if (method === "GET" && path === "/__emulator/oauth-requests") {
+      return this.oauthRequests;
+    }
     if (method === "POST" && path === "/__emulator/reset") {
       this.reset();
       return { ok: true };

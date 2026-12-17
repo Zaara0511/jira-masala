@@ -25,6 +25,9 @@ export function middleware(request: NextRequest) {
     url.search = "";
     // Bring the user back to the page they asked for after signing in.
     if (pathname !== "/") url.searchParams.set("next", `${pathname}${search}`);
+    // Next.js turns a same-origin middleware redirect into a relative
+    // Location header (asserted in tests/e2e/api-reliability.spec.ts), so
+    // the server's internal host never reaches the browser here.
     return NextResponse.redirect(url);
   }
 

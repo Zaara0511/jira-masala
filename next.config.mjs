@@ -59,7 +59,12 @@ const nextConfig = {
     ]
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The OAuth callback URL carries a one-time secret: never send it on
+      // as a referrer (this later rule overrides the global policy).
+      { source: "/oauth", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+    ];
   },
 };
 

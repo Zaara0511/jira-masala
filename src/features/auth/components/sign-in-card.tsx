@@ -35,9 +35,11 @@ import { toast } from "sonner";
 interface SignInCardProps {
   /** Set when the OAuth callback could not create a session. */
   oauthError?: boolean;
+  /** Validated page to return to after signing in. */
+  next?: string;
 }
 
-export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
+export const SignInCard = ({ oauthError = false, next }: SignInCardProps) => {
   const { mutate, isPending } = useLogin();
   const [providerLoading, setProviderLoading] = useState<"google" | "github" | null>(null);
 
@@ -57,9 +59,9 @@ export const SignInCard = ({ oauthError = false }: SignInCardProps) => {
     setProviderLoading(provider);
     try {
       if (provider === "google") {
-        await signUpWithGoogle();
+        await signUpWithGoogle(next);
       } else {
-        await signUpWithGithub();
+        await signUpWithGithub(next);
       }
     } catch {
       toast.error(`Unable to sign in with ${provider === "google" ? "Google" : "GitHub"}. Please try again.`);

@@ -15,8 +15,9 @@ test.describe("API reliability and permissions (Phase D)", () => {
 
   test("BUG-08: a bad OAuth callback redirects to sign-in with a message instead of a 500", async ({ page, request }) => {
     const res = await request.get("/oauth?userId=x&secret=y", { maxRedirects: 0 });
-    expect(res.status()).toBe(307);
-    expect(res.headers()["location"]).toContain("/sign-in?error=oauth");
+    expect(res.status()).toBe(303);
+    // Relative: never the server's internal origin.
+    expect(res.headers()["location"]).toBe("/sign-in?error=oauth");
 
     await page.goto("/oauth?userId=x&secret=y");
     await expect(page.getByRole("alert").filter({ hasText: "Sign-in with Google or GitHub did not complete" })).toBeVisible();
