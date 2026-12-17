@@ -2,9 +2,9 @@ import { TaskStatus } from "@/features/tasks/types";
 import { diffDateKeys, toDateKey, todayKey, type DateKey } from "@/lib/dates";
 import { computeWorkloadScore, DUE_SOON_DAYS, type WorkloadScore } from "@/lib/workload";
 
-import {
-  BOTTLENECK_RULES,
-} from "./bottlenecks";
+import type { DependencyEdge } from "@/features/dependencies/lib/graph";
+
+import { BOTTLENECK_RULES } from "./bottlenecks";
 import { daysBetween, indexStatusChanges, isOpen, statusAge, type InsightTask, type StatusChange } from "./flow";
 
 /**
@@ -38,7 +38,7 @@ export interface HandoverTask {
   lastActivityAt: string;
   commentCount: number;
   /** Why this story is listed under "needs attention". */
-  flags: Array<"overdue" | "due-soon" | "stalled" | "waiting-review" | "unanswered-question">;
+  flags: Array<"overdue" | "due-soon" | "stalled" | "waiting-review" | "unanswered-question" | "blocked">;
 }
 
 export interface HandoverQuestion {
@@ -59,6 +59,17 @@ export interface HandoverDiscussion {
   at: string;
 }
 
+export interface HandoverDependency {
+  /** The member's story. */
+  storyId: string;
+  storyName: string;
+  /** The story on the other end of the link. */
+  otherId: string;
+  otherName: string;
+  otherOwner: string;
+  otherStatus: TaskStatus;
+}
+
 export interface HandoverCandidate {
   memberId: string;
   memberName: string;
@@ -72,7 +83,11 @@ export interface HandoverBrief {
   generatedAt: string;
   today: DateKey;
   workload: WorkloadScore;
-  counts: { open: number; overdue: number; dueSoon: number; inReview: number; stalled: number; unansweredQuestions: number };
+  counts: { open: number; overdue: number; dueSoon: number; inReview: number; stalled: number; unansweredQuestions: number; blocked: number; blocking: number };
+  /** The member's open stories waiting on unfinished work by anyone. */
+  blockedBy: HandoverDependency[];
+  /** Other people's unfinished stories waiting on the member's open work. */
+  waitingOnThem: HandoverDependency[];
   /** Open stories, most urgent first. */
   openWork: HandoverTask[];
   /** Subset of openWork that needs a decision soon. */
@@ -92,6 +107,10 @@ export interface HandoverInput {
   comments: InsightComment[];
   statusChanges: StatusChange[];
   memberNames: Map<string, string>;
+  /** Recorded dependency edges in scope. */
+  dependencies?: DependencyEdge[];
+  /** Stories outside the scope referenced by dependencies. */
+  contextTasks?: InsightTask[];
   now?: Date;
   timeZone?: string;
 }
@@ -170,6 +189,19 @@ export function buildHandoverBrief(input: HandoverInput): HandoverBrief {
   unanswered.sort((a, b) => a.askedAt.localeCompare(b.askedAt));
   const questionTasks = new Set(unanswered.map((q) => q.taskId));
 
+  const allById = new Map([...(input.contextTasks ?? []), ...input.tasks].map((t) => [t.id, t]));
+  const edges = (input.dependencies ?? []).filter((e) => allById.has(e.blockerId) && allById.has(e.blockedId));
+  const isOpenId = (id: string) => isOpen(allById.get(id)!);
+  const link = (storyId: string, otherId: string): HandoverDependency => {
+    const other = allById.get(otherId)!;
+    return { storyId, storyName: allById.get(storyId)!.name, otherId, otherName: other.name, otherOwner: nameOf(other.assigneeId), otherStatus: other.status };
+  };
+  const blockedBy = edges.filter((e) => mineIds.has(e.blockedId) && isOpenId(e.blockedId) && isOpenId(e.blockerId)).map((e) => link(e.blockedId, e.blockerId));
+  const waitingOnThem = edges
+    .filter((e) => mineIds.has(e.blockerId) && isOpenId(e.blockerId) && isOpenId(e.blockedId) && !mineIds.has(e.blockedId))
+    .map((e) => link(e.blockerId, e.blockedId));
+  const blockedStoryIds = new Set(blockedBy.map((d) => d.storyId));
+
   const openWork: HandoverTask[] = open
     .map((t) => {
       const key = toDateKey(t.dueDate ?? undefined);
@@ -184,6 +216,7 @@ export function buildHandoverBrief(input: HandoverInput): HandoverBrief {
       if (t.status === TaskStatus.IN_PROGRESS && age.days >= BOTTLENECK_RULES.stalledDays) flags.push("stalled");
       if (t.status === TaskStatus.IN_REVIEW) flags.push("waiting-review");
       if (questionTasks.has(t.id)) flags.push("unanswered-question");
+      if (blockedStoryIds.has(t.id)) flags.push("blocked");
       return {
         id: t.id,
         name: t.name,
@@ -254,7 +287,11 @@ export function buildHandoverBrief(input: HandoverInput): HandoverBrief {
       inReview: openWork.filter((t) => t.status === TaskStatus.IN_REVIEW).length,
       stalled: openWork.filter((t) => t.flags.includes("stalled")).length,
       unansweredQuestions: unanswered.length,
+      blocked: blockedStoryIds.size,
+      blocking: new Set(waitingOnThem.map((d) => d.storyId)).size,
     },
+    blockedBy,
+    waitingOnThem,
     openWork,
     needsAttention,
     unansweredQuestions: unanswered,
@@ -265,6 +302,7 @@ export function buildHandoverBrief(input: HandoverInput): HandoverBrief {
       "Questions are detected by a question mark in a comment that got no reply; a question answered elsewhere (chat, a call) still shows as open.",
       "Suggested owners are ranked by current workload only, not by skills; choose with the team.",
       "Decisions are not recorded as such in the app, so the brief cannot list them.",
+      "Dependencies come from recorded \"blocked by\" links only.",
     ],
   };
 }

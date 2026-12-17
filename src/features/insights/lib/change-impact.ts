@@ -2,7 +2,12 @@ import { TaskStatus } from "@/features/tasks/types";
 import { diffDateKeys, toDateKey, todayKey, type DateKey } from "@/lib/dates";
 import { computeWorkloadScore, DUE_SOON_DAYS, type WorkloadScore } from "@/lib/workload";
 
+import { buildGraph, downstream, type DependencyEdge } from "@/features/dependencies/lib/graph";
+import { isTerminal } from "@/lib/story-scales";
+
 import type { InsightTask } from "./flow";
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * Change Impact Explainer.
@@ -11,8 +16,9 @@ import type { InsightTask } from "./flow";
  * what it does to the people involved and to the story's deadline. Workload
  * numbers come from the canonical formula (src/lib/workload.ts) applied to
  * the current data, so they are exact for "if nothing else changes". Deadline
- * effects are labelled as estimates. Dependencies are not stored, so effects
- * on other stories are never claimed.
+ * effects are labelled as estimates. Effects on other stories come only from
+ * recorded "blocked by" links: direct dependents (distance 1) are separated
+ * from stories further down the chain. Other stories are never changed.
  */
 
 export interface ProposedChange {
@@ -47,8 +53,30 @@ export interface ImpactNote {
   message: string;
 }
 
+export interface DependentEffect {
+  id: string;
+  name: string;
+  /** 1 = waits on this story directly; 2+ = further down the chain. */
+  distance: number;
+  dueDate: DateKey | null;
+  /** The dependent is due before this story's (new) due date. */
+  dueBeforeBlocker: boolean;
+}
+
+export interface DependencyEffects {
+  /** Unfinished stories that wait on this one directly. */
+  direct: DependentEffect[];
+  /** Unfinished stories further down the chain. */
+  downstream: DependentEffect[];
+  /** Stories that become unblocked if this change finishes the story. */
+  unblocks: Array<{ id: string; name: string }>;
+  /** Unfinished stories this one waits on (context for the change). */
+  waitingOn: Array<{ id: string; name: string; dueDate: DateKey | null }>;
+}
+
 export interface ChangeImpact {
   taskName: string;
+  dependencies: DependencyEffects;
   changedFields: Array<keyof ProposedChange>;
   workload: WorkloadEffect[];
   deadline: DeadlineEffect | null;
@@ -64,6 +92,8 @@ export interface ChangeImpactInput {
   /** Open (and done) stories in the workspace, used for workload. */
   workspaceTasks: InsightTask[];
   memberNames: Map<string, string>;
+  /** Recorded dependency edges in the workspace. */
+  dependencies?: DependencyEdge[];
   now?: Date;
   timeZone?: string;
 }
@@ -175,6 +205,74 @@ export function explainChangeImpact(input: ChangeImpactInput): ChangeImpact {
     notes.push({ level: "info", certainty: "calculated", message: "Marking the story done removes it from workload and overdue counts." });
   }
 
+  // ── Dependencies (recorded links only) ─────────────────────────
+  const taskById = new Map(input.workspaceTasks.map((t) => [t.id, t]));
+  taskById.set(task.id, after);
+  const graph = buildGraph((input.dependencies ?? []).filter((e) => taskById.has(e.blockerId) && taskById.has(e.blockedId)));
+  const open = (id: string) => !isTerminal(taskById.get(id)?.status);
+  const newDue = toDateKey(after.dueDate ?? undefined);
+  const effect = (id: string, distance: number): DependentEffect => {
+    const t = taskById.get(id)!;
+    const due = toDateKey(t.dueDate ?? undefined);
+    return { id, name: t.name, distance, dueDate: due, dueBeforeBlocker: !!(due && newDue && due < newDue) };
+  };
+  const reach = Array.from(downstream(graph, task.id).entries()).filter(([id]) => open(id));
+  const dependencies: DependencyEffects = {
+    direct: reach.filter(([, d]) => d === 1).map(([id, d]) => effect(id, d)),
+    downstream: reach.filter(([, d]) => d > 1).map(([id, d]) => effect(id, d)).sort((a, b) => a.distance - b.distance),
+    unblocks:
+      after.status === TaskStatus.DONE && task.status !== TaskStatus.DONE
+        ? Array.from(graph.blocks.get(task.id) ?? [])
+            .filter((id) => open(id) && Array.from(graph.blockedBy.get(id) ?? []).every((b) => b === task.id || !open(b)))
+            .map((id) => ({ id, name: taskById.get(id)!.name }))
+        : [],
+    waitingOn: Array.from(graph.blockedBy.get(task.id) ?? [])
+      .filter(open)
+      .map((id) => ({ id, name: taskById.get(id)!.name, dueDate: toDateKey(taskById.get(id)!.dueDate ?? undefined) })),
+  };
+
+  if (changedFields.includes("dueDate") && dependencies.direct.length) {
+    const conflicts = dependencies.direct.filter((d) => d.dueBeforeBlocker);
+    if (conflicts.length) {
+      notes.push({
+        level: "warning",
+        certainty: "calculated",
+        message: `${conflicts.map((d) => `"${d.name}"`).join(", ")} ${conflicts.length === 1 ? "is" : "are"} due before this story's new date but ${conflicts.length === 1 ? "waits" : "wait"} on it.`,
+      });
+    }
+    if (dependencies.downstream.length) {
+      notes.push({
+        level: "caution",
+        certainty: "estimate",
+        message: `${plural(dependencies.downstream.length, "more story", "more stories")} further down the chain may also slip.`,
+      });
+    }
+  }
+  if (changedFields.includes("assigneeId") && dependencies.direct.length) {
+    notes.push({
+      level: "info",
+      certainty: "calculated",
+      message: `${plural(dependencies.direct.length, "story waits", "stories wait")} on this one; the new assignee becomes their blocker.`,
+    });
+  }
+  if (dependencies.unblocks.length) {
+    notes.push({
+      level: "info",
+      certainty: "calculated",
+      message: `Finishing it unblocks ${dependencies.unblocks.map((d) => `"${d.name}"`).join(", ")}.`,
+    });
+  }
+  if (changedFields.includes("dueDate") && newDue) {
+    const lateBlockers = dependencies.waitingOn.filter((b) => b.dueDate && b.dueDate > newDue);
+    if (lateBlockers.length) {
+      notes.push({
+        level: "caution",
+        certainty: "calculated",
+        message: `The new date is before ${lateBlockers.map((b) => `"${b.name}"`).join(", ")}, which this story waits on.`,
+      });
+    }
+  }
+
   const level = notes.reduce<ImpactLevel>((max, n) => (LEVEL_RANK[n.level] > LEVEL_RANK[max] ? n.level : max), "none");
 
   return {
@@ -184,8 +282,11 @@ export function explainChangeImpact(input: ChangeImpactInput): ChangeImpact {
     deadline,
     notes,
     level,
+    dependencies,
     limitations: [
-      "Dependencies between stories are not recorded, so effects on other stories cannot be calculated.",
+      input.dependencies?.length
+        ? "Only recorded \"blocked by\" links are considered; other stories are never changed automatically."
+        : "No dependencies are recorded for these stories, so effects on other stories are not shown.",
       "Workload figures assume nothing else changes; they use the same formula as the rest of the app.",
     ],
   };

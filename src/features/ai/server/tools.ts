@@ -12,11 +12,12 @@ import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
 import { dateKeyToStorage, diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
 import { TaskPriority, type Task } from "@/features/tasks/types";
-import { priorityOf } from "@/lib/story-scales";
+import { isOverdue as isOverdueStory, isTerminal, priorityOf } from "@/lib/story-scales";
 import { detectBottlenecks } from "@/features/insights/lib/bottlenecks";
 import { explainChangeImpact } from "@/features/insights/lib/change-impact";
 import { buildHandoverBrief } from "@/features/insights/lib/handover";
 import { loadCommentsForTasks, loadInsightContext, toInsightTask } from "@/features/insights/server/service";
+import { buildGraph, downstream, longestChains, upstream } from "@/features/dependencies/lib/graph";
 import { getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 
 interface AIUser {
@@ -719,6 +720,85 @@ Only report what the brief contains. Decisions are not recorded in the app, so n
       },
     }),
 
+    getDependencies: tool({
+      description: `Read recorded story dependencies ("blocked by" links). Read-only.
+- With taskId: what that story waits on (direct and further up the chain) and what waits on it (direct and further down).
+- Without taskId: blocked stories, the stories blocking the most work, overdue blockers and the longest chain, for the workspace or one project.
+Use it for "which stories are blocked", "what is blocking X", "which story blocks the most work", "what must be done before X / before release". Find a story's id with getTasks first.
+Only report links this tool returns; never infer a dependency from names or descriptions.`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        projectId: z.string().optional(),
+        taskId: z.string().optional().describe("Story id from getTasks/getMyTasks."),
+      }),
+      execute: async ({ workspaceId, projectId, taskId }) => {
+        try {
+          await checkWorkspaceAccess(workspaceId);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId, withHistory: false });
+          const all = [...context.contextTasks, ...context.tasks];
+          const byId = new Map(all.map((t) => [t.id, t]));
+          const graph = buildGraph(context.dependencies);
+          const today = todayKey(timeZone);
+          const describe = (id: string) => {
+            const t = byId.get(id);
+            if (!t) return null;
+            return {
+              id,
+              name: t.name,
+              status: t.status,
+              done: isTerminal(t.status),
+              owner: context.memberNames.get(t.assigneeId) ?? "Former member",
+              dueDate: toDateKey(t.dueDate ?? undefined),
+              overdue: isOverdueStory(t, today),
+            };
+          };
+          const list = (ids: Iterable<string>) => Array.from(ids).map(describe).filter((x): x is NonNullable<typeof x> => !!x);
+
+          if (taskId) {
+            const story = describe(taskId);
+            if (!story) return { error: "Story not found in this scope." };
+            const up = upstream(graph, taskId);
+            const down = downstream(graph, taskId);
+            return {
+              story,
+              waitsOnDirectly: list(graph.blockedBy.get(taskId) ?? []),
+              mustFinishFirst: list(Array.from(up.keys()).sort((a, b) => up.get(b)! - up.get(a)!)).filter((s) => !s.done),
+              blocksDirectly: list(graph.blocks.get(taskId) ?? []),
+              affectedDownstream: list(Array.from(down.keys()).sort((a, b) => down.get(a)! - down.get(b)!)).filter((s) => !s.done),
+              isBlocked: list(graph.blockedBy.get(taskId) ?? []).some((s) => !s.done),
+            };
+          }
+
+          const open = context.tasks.filter((t) => !isTerminal(t.status));
+          const openIds = new Set(all.filter((t) => !isTerminal(t.status)).map((t) => t.id));
+          const blocked = open
+            .map((t) => ({ story: describe(t.id)!, waitingOn: list(graph.blockedBy.get(t.id) ?? []).filter((b) => !b.done) }))
+            .filter((x) => x.waitingOn.length > 0);
+          const blockers = open
+            .map((t) => ({
+              story: describe(t.id)!,
+              blocksDirectly: Array.from(graph.blocks.get(t.id) ?? []).filter((id) => openIds.has(id)).length,
+              blocksInTotal: Array.from(downstream(graph, t.id).keys()).filter((id) => openIds.has(id)).length,
+            }))
+            .filter((x) => x.blocksDirectly > 0)
+            .sort((a, b) => b.blocksInTotal - a.blocksInTotal);
+          const chain = longestChains(context.dependencies, (id) => openIds.has(id)).longest;
+          return {
+            recordedLinks: context.dependencies.length,
+            blockedStories: blocked,
+            topBlockers: blockers.slice(0, 5),
+            overdueBlockers: blockers.filter((b) => b.story.overdue),
+            longestOpenChain: chain.length >= 2 ? list(chain) : [],
+          };
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to read dependencies" };
+        }
+      },
+    }),
+
     explainChangeImpact: tool({
       description: `Work out what a change to a story would do BEFORE anyone makes it: workload before/after for the people involved (reassignment), and deadline effects (due date or status). Read-only.
 Use it for "what happens if I move X to Ben", "can we pull the deadline of X to Friday", "what if X is done". Say which effects are calculated and which are estimates, and that dependencies are not tracked. If the user then wants the change, call proposeTaskUpdate.`,
@@ -746,6 +826,7 @@ Use it for "what happens if I move X to Ben", "can we pull the deadline of X to 
             change: { ...change, ...(due ? { dueDate: dateKeyToStorage(due) } : {}) },
             workspaceTasks: context.tasks,
             memberNames: context.memberNames,
+            dependencies: context.dependencies,
             timeZone,
           });
           return impact;

@@ -10,7 +10,7 @@ import { AppwriteException } from "node-appwrite";
  */
 export class ApiError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 500 | 502 | 504,
+    public readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 500 | 502 | 503 | 504,
     message: string,
   ) {
     super(message);

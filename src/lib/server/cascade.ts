@@ -15,6 +15,11 @@ import {
 } from "@/config";
 
 import { deleteAllDocuments, listAllDocuments } from "./documents";
+import {
+  deleteDependenciesOfProject,
+  deleteDependenciesOfTask,
+  deleteDependenciesOfWorkspace,
+} from "@/features/dependencies/server/service";
 import { isAppwriteNotFound } from "./errors";
 import { extractBucketFileId } from "./uploads";
 
@@ -55,6 +60,7 @@ async function deleteFileIfOurs(storage: Storage | undefined, imageUrl: unknown)
 
 /** Delete one story with its comments and notifications. */
 export async function deleteTaskCascade(databases: Databases, taskId: string) {
+  await deleteDependenciesOfTask(databases, taskId);
   await deleteAllDocuments(databases, COMMENTS_ID, [Query.equal("taskId", taskId)]);
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("taskId", taskId)]);
   await deleteDocumentIfExists(databases, TASKS_ID, taskId);
@@ -67,6 +73,7 @@ export async function deleteProjectCascade(
   storage?: Storage,
 ) {
   const projectId = project.$id;
+  await deleteDependenciesOfProject(databases, projectId);
   await deleteAllDocuments(databases, COMMENTS_ID, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
@@ -100,6 +107,7 @@ export async function deleteWorkspaceCascade(
     byWorkspace,
   );
 
+  await deleteDependenciesOfWorkspace(databases, workspaceId);
   await deleteAllDocuments(databases, COMMENTS_ID, byWorkspace);
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, byWorkspace);
   await deleteAllDocuments(databases, TASKS_ID, byWorkspace);

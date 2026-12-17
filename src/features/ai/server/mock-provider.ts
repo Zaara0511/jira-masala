@@ -19,6 +19,7 @@ import type {
  *       → getProjects, getMembers, then proposeStory with those fields
  *   "what is assigned to me"  → getMyTasks, then a list with the due dates
  *   "what is blocking"        → getBottlenecks, then the headline and evidence
+ *   "which stories are blocked" → getDependencies, then each blocked story and its blockers
  *   "handover for me"         → getMembers, getHandoverBrief, then the counts
  *   "move story "X" to review" → getTasks, then proposeTaskUpdate (IN_REVIEW)
  *   "slow"                    → waits MOCK_AI_SLOW_MS (default 120 s)
@@ -165,6 +166,14 @@ export function createMockModel(): LanguageModelV4 {
         const tasks = (result.value ?? []) as Array<{ name: string; dueDate: string | null }>;
         const lines = tasks.map((t) => `- ${t.name} — Due Date: ${t.dueDate ?? "none"}`).join("\n");
         return { stream: stream(textReply(tasks.length ? lines : "You have no assigned stories.")) };
+      }
+
+      if (lower.includes("which stories are blocked")) {
+        if (!result) return { stream: stream(toolCall("getDependencies", { workspaceId })) };
+        const deps = result.value as { blockedStories?: Array<{ story: { name: string }; waitingOn: Array<{ name: string }> }>; error?: string };
+        if (deps?.error) return { stream: stream(textReply(`I could not check: ${deps.error}`)) };
+        const lines = (deps?.blockedStories ?? []).map((b) => `- ${b.story.name} waits on ${b.waitingOn.map((w) => w.name).join(", ")}`);
+        return { stream: stream(textReply(lines.length ? lines.join("\n") : "No story is blocked.")) };
       }
 
       if (lower.includes("what is blocking")) {

@@ -8,7 +8,9 @@ import type { Comment } from "@/features/comments/types";
 import type { Member } from "@/features/members/types";
 import type { Task } from "@/features/tasks/types";
 import { createAdminClient } from "@/lib/appwrite";
-import { getUserSummaries, listAllDocuments, MAX_QUERY_VALUES } from "@/lib/server/documents";
+import { getDocumentsByIds, getUserSummaries, listAllDocuments, MAX_QUERY_VALUES } from "@/lib/server/documents";
+import type { DependencyEdge } from "@/features/dependencies/lib/graph";
+import { listWorkspaceDependencies } from "@/features/dependencies/server/service";
 
 import { statusChangeFromActivity, type InsightTask, type StatusChange } from "../lib/flow";
 import type { InsightComment } from "../lib/handover";
@@ -18,6 +20,13 @@ export const HISTORY_DAYS = 180;
 
 export interface InsightContext {
   tasks: InsightTask[];
+  /** Recorded dependency edges touching the stories in scope. */
+  dependencies: DependencyEdge[];
+  /**
+   * Stories outside the scope (e.g. another project) that are on the other
+   * end of a dependency. Used to name blockers, never counted as scope.
+   */
+  contextTasks: InsightTask[];
   members: Member[];
   memberNames: Map<string, string>;
   statusChanges: StatusChange[];
@@ -51,7 +60,7 @@ export async function loadInsightContext(
 
   const since = new Date((options.now ?? new Date()).getTime() - HISTORY_DAYS * 86_400_000).toISOString();
 
-  const [taskDocs, members, activities] = await Promise.all([
+  const [taskDocs, members, activities, allEdges] = await Promise.all([
     listAllDocuments<Task>(databases, TASKS_ID, taskQueries),
     listAllDocuments<Member>(databases, MEMBERS_ID, [Query.equal("workspaceId", workspaceId)]),
     options.withHistory === false
@@ -61,6 +70,7 @@ export async function loadInsightContext(
           Query.equal("entityType", "task"),
           Query.greaterThanEqual("$createdAt", since),
         ]),
+    listWorkspaceDependencies(databases, workspaceId),
   ]);
 
   const { users } = await createAdminClient();
@@ -72,7 +82,20 @@ export async function loadInsightContext(
     .map(statusChangeFromActivity)
     .filter((c): c is StatusChange => !!c && taskIds.has(c.taskId));
 
-  return { tasks: taskDocs.map(toInsightTask), members, memberNames, statusChanges };
+  const edges: DependencyEdge[] = allEdges
+    .filter((e) => taskIds.has(e.blockerId) || taskIds.has(e.blockedId))
+    .map((e) => ({ blockerId: e.blockerId, blockedId: e.blockedId }));
+  const outside = Array.from(new Set(edges.flatMap((e) => [e.blockerId, e.blockedId]))).filter((id) => !taskIds.has(id));
+  const contextDocs = (await getDocumentsByIds<Task>(databases, TASKS_ID, outside)).filter((t) => t.workspaceId === workspaceId);
+
+  return {
+    tasks: taskDocs.map(toInsightTask),
+    dependencies: edges,
+    contextTasks: contextDocs.map(toInsightTask),
+    members,
+    memberNames,
+    statusChanges,
+  };
 }
 
 /** Comments on the given stories, read in batches (Appwrite allows 100 values per query). */

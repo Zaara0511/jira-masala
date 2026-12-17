@@ -27,6 +27,7 @@ import {
 import { badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
 import { toDateKey } from "@/lib/dates";
 import { deleteTaskCascade } from "@/lib/server/cascade";
+import { dependencySummaries, updateDependencyProjects } from "@/features/dependencies/server/service";
 import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
 import { Task, TaskPriority, TaskStatus } from "../types";
@@ -53,7 +54,10 @@ async function populateTasks(databases: Databases, tasks: Task[]) {
     getDocumentsByIds<Project>(databases, PROJECTS_ID, tasks.map((t) => t.projectId)),
     getDocumentsByIds<Member>(databases, MEMBERS_ID, tasks.map((t) => t.assigneeId)),
   ]);
-  const userSummaries = await getUserSummaries(users, members.map((m) => m.userId));
+  const [userSummaries, dependencies] = await Promise.all([
+    getUserSummaries(users, members.map((m) => m.userId)),
+    dependencySummaries(databases, tasks),
+  ]);
 
   const projectById = new Map(projects.map((p) => [p.$id, p]));
   const assigneeById = new Map(
@@ -71,6 +75,7 @@ async function populateTasks(databases: Databases, tasks: Task[]) {
       // Never expose a project/member that belongs to a different workspace.
       project: project && project.workspaceId === task.workspaceId ? project : null,
       assignee: assignee && assignee.workspaceId === task.workspaceId ? assignee : null,
+      dependencies: dependencies.get(task.$id) ?? { blockedBy: 0, openBlockers: 0, blocking: 0 },
     };
   });
 }
@@ -479,6 +484,11 @@ const app = new Hono()
       const task = await writeTolerantly(updatePayload, () =>
         databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload),
       );
+
+      // Keep dependency edges pointing at the story's current project.
+      if (existingTask.projectId !== task.projectId) {
+        await updateDependencyProjects(databases, task);
+      }
 
       const changeDescriptions = [];
       if (existingTask.status !== task.status) changeDescriptions.push(`Status changed from ${existingTask.status} to ${task.status}`);

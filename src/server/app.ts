@@ -11,6 +11,7 @@ import notifications from "@/features/notifications/server/route";
 import comments from "@/features/comments/server/route";
 import search from "@/features/search/server/route";
 import insights from "@/features/insights/server/route";
+import dependencies from "@/features/dependencies/server/route";
 
 import { handleApiError } from "@/lib/server/errors";
 
@@ -33,7 +34,8 @@ const routes = app
   .route("/notifications", notifications)
   .route("/comments", comments)
   .route("/search", search)
-  .route("/insights", insights);
+  .route("/insights", insights)
+  .route("/dependencies", dependencies);
 
 export default app;
 

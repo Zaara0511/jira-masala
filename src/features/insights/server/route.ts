@@ -43,6 +43,8 @@ const app = new Hono()
       tasks: context.tasks,
       statusChanges: context.statusChanges,
       memberNames: context.memberNames,
+      dependencies: context.dependencies,
+      contextTasks: context.contextTasks,
       timeZone: getRequestTimeZone(c),
     });
 
@@ -73,6 +75,8 @@ const app = new Hono()
         comments,
         statusChanges: context.statusChanges,
         memberNames: context.memberNames,
+        dependencies: context.dependencies,
+        contextTasks: context.contextTasks,
         timeZone: getRequestTimeZone(c),
       });
 
@@ -114,6 +118,7 @@ const app = new Hono()
         change: changes,
         workspaceTasks: context.tasks,
         memberNames: context.memberNames,
+        dependencies: context.dependencies,
         timeZone: getRequestTimeZone(c),
       });
 

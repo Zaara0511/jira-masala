@@ -2,6 +2,8 @@ import { TaskStatus } from "@/features/tasks/types";
 import { diffDateKeys, toDateKey, todayKey, type DateKey } from "@/lib/dates";
 import { computeWorkloadScore, DUE_SOON_DAYS, DEFAULT_TASK_WEIGHT } from "@/lib/workload";
 
+import { buildGraph, downstream, longestChains, type DependencyEdge } from "@/features/dependencies/lib/graph";
+
 import {
   indexStatusChanges,
   isOpen,
@@ -18,14 +20,21 @@ import {
  * status, assignee, due date, weight and the status-change history in the
  * activity log. Every finding lists its evidence and the stories involved.
  *
+ * Dependencies come from the recorded "blocked by" links only
+ * (docs/STORY_DEPENDENCY_ENGINE.md); a relationship that was never
+ * recorded is never assumed.
+ *
  * What it deliberately does NOT claim:
- * - dependencies between stories (they are not stored), so it never says
- *   "X is blocking Y";
  * - causes it cannot see (e.g. "the reviewer is on holiday"). It describes
  *   where work is waiting and suggests an action; people decide why.
  */
 
 export type BottleneckKind =
+  | "BLOCKED_STORIES"
+  | "KEY_BLOCKER"
+  | "OVERDUE_BLOCKER"
+  | "LONG_CHAIN"
+  | "READY_NOT_STARTED"
   | "REVIEW_QUEUE"
   | "STALLED_IN_PROGRESS"
   | "OVERDUE_CONCENTRATION"
@@ -92,6 +101,10 @@ export interface BottleneckInput {
   statusChanges: StatusChange[];
   /** memberId → display name for members of the workspace. */
   memberNames: Map<string, string>;
+  /** Recorded dependency edges (blocker must finish before blocked). */
+  dependencies?: DependencyEdge[];
+  /** Stories outside the scope referenced by dependencies (named, not counted). */
+  contextTasks?: InsightTask[];
   now?: Date;
   timeZone?: string;
 }
@@ -102,6 +115,10 @@ export const BOTTLENECK_RULES = {
   reviewQueueMin: 2,
   /** ...and either outnumbers in-progress work or someone waited this long. */
   reviewWaitDays: 3,
+  /** A story blocking at least this many unfinished stories is a key blocker. */
+  keyBlockerMin: 2,
+  /** A chain of at least this many unfinished stories is "long". */
+  longChainMin: 3,
   /** In progress with no status change for this many days = stalled. */
   stalledDays: 7,
   /** A member holding this many overdue stories is a concentration. */
@@ -162,6 +179,126 @@ export function detectBottlenecks(input: BottleneckInput): BottleneckReport {
   for (const t of input.tasks) byStatus[t.status] = (byStatus[t.status] ?? 0) + 1;
 
   const findings: Bottleneck[] = [];
+
+  // ── 0. Dependencies (recorded links only) ─────────────────────
+  const openIds = new Set([...open, ...(input.contextTasks ?? []).filter(isOpen)].map((t) => t.id));
+  const taskById = new Map([...(input.contextTasks ?? []), ...input.tasks].map((t) => [t.id, t]));
+  const edges = (input.dependencies ?? []).filter((e) => taskById.has(e.blockerId) && taskById.has(e.blockedId));
+  const depGraph = buildGraph(edges);
+  const openBlockersOf = (id: string) => Array.from(depGraph.blockedBy.get(id) ?? []).filter((b) => openIds.has(b));
+  const openDependentsOf = (id: string) => Array.from(depGraph.blocks.get(id) ?? []).filter((b) => openIds.has(b));
+  const nameOfTask = (id: string) => taskById.get(id)?.name ?? "a story";
+
+  // Stories waiting on unfinished work.
+  const blockedStories = open.filter((t) => openBlockersOf(t.id).length > 0);
+  if (blockedStories.length) {
+    const urgent = blockedStories.filter((t) => isOverdue(t) || isDueSoon(t));
+    const examples = blockedStories.slice(0, 3).map((t) => {
+      const blockers = openBlockersOf(t.id).map(nameOfTask);
+      return `"${t.name}" waits on ${blockers.map((b) => `"${b}"`).join(", ")}.`;
+    });
+    findings.push({
+      kind: "BLOCKED_STORIES",
+      severity: urgent.length > 0 ? "HIGH" : "MEDIUM",
+      title: `${plural(blockedStories.length, "story is", "stories are")} blocked by unfinished work`,
+      evidence: [
+        `${plural(blockedStories.length, "open story has", "open stories have")} at least one unfinished blocker.`,
+        ...examples,
+        ...(urgent.length ? [`${plural(urgent.length, "of them is", "of them are")} overdue or due within ${DUE_SOON_DAYS} days.`] : []),
+      ],
+      consequence: "Blocked stories cannot finish until their blockers do, so their due dates depend on other people's work.",
+      suggestedAction: "Finish or unblock the blockers first, or agree new dates for the blocked stories.",
+      tasks: blockedStories.map((t) => view(t, false)),
+      memberNames: Array.from(new Set(blockedStories.map((t) => nameOf(t.assigneeId)))),
+      confidence: "measured",
+    });
+  }
+
+  // Overdue stories that other work waits on.
+  const overdueBlockers = open.filter((t) => isOverdue(t) && openDependentsOf(t.id).length > 0);
+  for (const t of overdueBlockers) {
+    const waiting = downstream(depGraph, t.id);
+    const waitingOpen = Array.from(waiting.keys()).filter((id) => openIds.has(id));
+    findings.push({
+      kind: "OVERDUE_BLOCKER",
+      severity: "HIGH",
+      title: `Overdue "${t.name}" is holding up ${plural(waitingOpen.length, "story", "stories")}`,
+      evidence: [
+        `"${t.name}" (${nameOf(t.assigneeId)}) is past its due date ${toDateKey(t.dueDate ?? undefined)} and not finished.`,
+        `${plural(openDependentsOf(t.id).length, "story waits", "stories wait")} on it directly${waitingOpen.length > openDependentsOf(t.id).length ? `, ${waitingOpen.length} in total through the chain` : ""}.`,
+      ],
+      consequence: "Every story downstream inherits this delay unless the blocker finishes or the link is removed.",
+      suggestedAction: `Make "${t.name}" the team's first priority, or re-plan the stories that depend on it.`,
+      tasks: [view(t, false), ...waitingOpen.map((id) => view(taskById.get(id)!, false))],
+      memberNames: [nameOf(t.assigneeId)],
+      confidence: "measured",
+    });
+  }
+
+  // Stories blocking several others (not already reported as overdue).
+  const keyBlockers = open
+    .filter((t) => !isOverdue(t) && openDependentsOf(t.id).length >= BOTTLENECK_RULES.keyBlockerMin)
+    .sort((a, b) => openDependentsOf(b.id).length - openDependentsOf(a.id).length);
+  for (const t of keyBlockers) {
+    const direct = openDependentsOf(t.id);
+    const total = Array.from(downstream(depGraph, t.id).keys()).filter((id) => openIds.has(id));
+    findings.push({
+      kind: "KEY_BLOCKER",
+      severity: direct.length >= 3 || (ages.get(t.id)?.days ?? 0) >= BOTTLENECK_RULES.stalledDays ? "HIGH" : "MEDIUM",
+      title: `"${t.name}" is blocking ${plural(direct.length, "story", "stories")}`,
+      evidence: [
+        `${plural(direct.length, "unfinished story waits", "unfinished stories wait")} on "${t.name}" directly${total.length > direct.length ? ` (${total.length} including stories further down the chain)` : ""}.`,
+        `It is ${t.status.replace(/_/g, " ").toLowerCase()} and owned by ${nameOf(t.assigneeId)}.`,
+      ],
+      consequence: "This one story gates several others; a delay here multiplies.",
+      suggestedAction: "Give it focus (pairing, review first), or split it so dependents can start sooner.",
+      tasks: [view(t), ...direct.map((id) => view(taskById.get(id)!, false))],
+      memberNames: [nameOf(t.assigneeId)],
+      confidence: confidenceOf([t]),
+    });
+  }
+
+  // Long chains of unfinished work.
+  const chains = longestChains(edges, (id) => openIds.has(id));
+  if (chains.longest.length >= BOTTLENECK_RULES.longChainMin) {
+    const chainTasks = chains.longest.map((id) => taskById.get(id)!);
+    const last = chainTasks[chainTasks.length - 1];
+    findings.push({
+      kind: "LONG_CHAIN",
+      severity: chainTasks.length >= 5 || isOverdue(last) || isDueSoon(last) ? "HIGH" : "MEDIUM",
+      title: `A chain of ${chainTasks.length} unfinished stories must happen in order`,
+      evidence: [
+        `${chainTasks.map((t) => `"${t.name}"`).join(" → ")}.`,
+        `The last one, "${last.name}", ${last.dueDate ? `is due ${toDateKey(last.dueDate)}` : "has no due date"}.`,
+      ],
+      consequence: "Work in a chain cannot run in parallel; any slip early on delays everything after it.",
+      suggestedAction: "Check whether any link is really needed, and start the first story in the chain now.",
+      tasks: chainTasks.map((t) => view(t, false)),
+      memberNames: Array.from(new Set(chainTasks.map((t) => nameOf(t.assigneeId)))),
+      confidence: "measured",
+    });
+  }
+
+  // Unblocked (every blocker finished) but still not started.
+  const readyIdle = open.filter(
+    (t) =>
+      (t.status === TaskStatus.BACKLOG || t.status === TaskStatus.TODO) &&
+      (depGraph.blockedBy.get(t.id)?.size ?? 0) > 0 &&
+      openBlockersOf(t.id).length === 0,
+  );
+  if (readyIdle.length) {
+    findings.push({
+      kind: "READY_NOT_STARTED",
+      severity: readyIdle.some((t) => isOverdue(t) || isDueSoon(t)) ? "MEDIUM" : "LOW",
+      title: `${plural(readyIdle.length, "story is", "stories are")} unblocked but not started`,
+      evidence: [`Every blocker of ${plural(readyIdle.length, "this story", "these stories")} is finished, yet ${readyIdle.length === 1 ? "it is" : "they are"} still in Backlog or To do.`],
+      consequence: "The wait for blockers is over; time is now being lost here instead.",
+      suggestedAction: "Start them, or tell the owner their blockers are done.",
+      tasks: readyIdle.map((t) => view(t, false)),
+      memberNames: Array.from(new Set(readyIdle.map((t) => nameOf(t.assigneeId)))),
+      confidence: "measured",
+    });
+  }
 
   // ── 1. Review queue ────────────────────────────────────────────
   const inReview = open
@@ -333,7 +470,9 @@ export function detectBottlenecks(input: BottleneckInput): BottleneckReport {
   };
 
   const limitations = [
-    "Dependencies between stories are not recorded, so knock-on effects between stories are not analysed.",
+    edges.length
+      ? "Only dependencies recorded as \"blocked by\" links are considered."
+      : "No dependencies are recorded here, so knock-on effects between stories are not analysed. Add \"blocked by\" links on stories to include them.",
   ];
   if (snapshot.historyCoverage < 1) {
     limitations.push(

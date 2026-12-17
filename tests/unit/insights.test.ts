@@ -141,7 +141,8 @@ describe("Bottleneck Detective", () => {
     const report = detectBottlenecks({ tasks: [task(), task({ status: TaskStatus.DONE, dueDate: `${dayKey(-9)}T00:00:00.000Z` })], statusChanges: [], memberNames: names, now: NOW });
     expect(report.bottlenecks).toEqual([]);
     expect(report.headline).toMatch(/No bottleneck found/);
-    expect(report.limitations.join(" ")).toMatch(/Dependencies between stories are not recorded/);
+    // With no recorded links, the report says dependencies were not analysed.
+    expect(report.limitations.join(" ")).toMatch(/No dependencies are recorded/);
     expect(detectBottlenecks({ tasks: [], statusChanges: [], memberNames: names, now: NOW }).headline).toMatch(/no open work/);
   });
 
@@ -205,7 +206,7 @@ describe("Change Impact Explainer", () => {
     const impact = explainChangeImpact({ task: t, change: { status: TaskStatus.DONE }, workspaceTasks: [t], memberNames: names, now: NOW });
     expect(impact.workload[0].after.activeTasks).toBe(0);
     expect(impact.notes.some((n) => /removes it from workload/.test(n.message))).toBe(true);
-    expect(impact.limitations.join(" ")).toMatch(/Dependencies/);
+    expect(impact.limitations.join(" ")).toMatch(/No dependencies are recorded/);
   });
 });
 
