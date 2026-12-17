@@ -11,7 +11,8 @@ import { TaskStatus } from "@/features/tasks/types";
 import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
 import { dateKeyToStorage, diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
-import type { Task } from "@/features/tasks/types";
+import { TaskPriority, type Task } from "@/features/tasks/types";
+import { priorityOf } from "@/lib/story-scales";
 import { detectBottlenecks } from "@/features/insights/lib/bottlenecks";
 import { explainChangeImpact } from "@/features/insights/lib/change-impact";
 import { buildHandoverBrief } from "@/features/insights/lib/handover";
@@ -39,6 +40,7 @@ interface AITask {
   assigneeId: string;
   description?: string;
   weight?: number;
+  priority?: string;
 }
 
 interface AIMember {
@@ -71,7 +73,10 @@ const toAITaskResult = (task: AITask) => ({
   projectId: task.projectId,
   assigneeId: task.assigneeId,
   description: task.description,
-  weight: task.weight,
+  /** Estimate in points (null = unestimated). */
+  estimate: typeof task.weight === "number" ? task.weight : null,
+  /** Priority (NONE when unset). Independent of the estimate. */
+  priority: priorityOf(task),
 });
 
 export const getAITools = (
@@ -293,7 +298,7 @@ export const getAITools = (
     // ──────────────────────────────────────────────────────
     getMembersWithWorkload: tool({
       description:
-        "Get workspace members together with their current workload analysis. Returns each member's name, designation/role, active task count, active task weight, overdue count, and a computed workload score. Use this BEFORE calling proposeStoryPlan so you can recommend fair task assignments. Also use this when the user asks about team workload or capacity.",
+        "Get workspace members together with their current workload analysis. Returns each member's name, designation/role, active task count, total open estimate points (activeWeight), overdue count, and a computed workload score. Use this BEFORE calling proposeStoryPlan so you can recommend fair task assignments. Also use this when the user asks about team workload or capacity.",
 
       inputSchema: z.object({
         workspaceId: z.string(),
@@ -420,7 +425,7 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
 
     proposeStory: tool({
   description:
-    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it. Always carry over every field the user asked for: due date, status, assignee, project and weight.",
+    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it. Always carry over every field the user asked for: due date, status, assignee, project, estimate (points) and priority. The words weight or points from the user mean the estimate.",
 
   inputSchema: z.object({
     title: z.string(),
@@ -457,13 +462,18 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
         "Human-readable name of the recommended assignee."
       ),
 
-    priority: z
+    estimate: z
       .number()
       .int()
       .min(1)
       .max(13)
       .optional()
-      .describe("Task weight from 1 to 13."),
+      .describe("Estimate in points (effort, not importance): 1, 2, 3, 5, 8 or 13."),
+
+    priority: z
+      .enum(TaskPriority)
+      .optional()
+      .describe("Priority (importance, not size). Only set it when the user asked for or clearly implied an urgency; otherwise omit it."),
 
     acceptanceCriteria: z.array(z.string()),
 
@@ -471,12 +481,13 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
       z.object({
         title: z.string(),
         description: z.string().optional(),
-        priority: z
+        estimate: z
           .number()
           .int()
           .min(1)
           .max(13)
-          .optional(),
+          .optional()
+          .describe("Estimate in points."),
       })
     ),
   }),
@@ -519,13 +530,18 @@ Rules for assignment:
           projectId: z.string().describe("Project ID from getProjects"),
           projectName: z.string().describe("Human-readable project name"),
 
-          priority: z
+          estimate: z
             .number()
             .int()
             .min(1)
             .max(13)
             .optional()
-            .describe("Story weight from 1 to 13"),
+            .describe("Story estimate in points: 1, 2, 3, 5, 8 or 13"),
+
+          priority: z
+            .enum(TaskPriority)
+            .optional()
+            .describe("Story priority, only when the user asked for or implied an urgency"),
 
           dueDate: z
             .string()
@@ -566,13 +582,13 @@ Rules for assignment:
       .optional()
       .describe("Brief description of the subtask"),
 
-    priority: z
+    estimate: z
       .number()
       .int()
       .min(1)
       .max(13)
       .optional()
-      .describe("Subtask weight from 1 to 13"),
+      .describe("Subtask estimate in points: 1, 2, 3, 5, 8 or 13"),
 
     dueDate: z
       .string()
@@ -633,12 +649,13 @@ Rules for assignment:
 
     proposeTaskUpdate: tool({
       description:
-        "Propose a change to ONE existing story (status, weight, assignee or due date). This renders a review card with the current values, the proposed values and the impact on workload and deadlines. Nothing changes until the user clicks Apply. Use getTasks or getMyTasks first to find the story id, and getMembers for an assignee id. Never claim the change was made: the user applies it.",
+        "Propose a change to ONE existing story (status, priority, estimate, assignee or due date). This renders a review card with the current values, the proposed values and the impact on workload and deadlines. Nothing changes until the user clicks Apply. Use getTasks or getMyTasks first to find the story id, and getMembers for an assignee id. Never claim the change was made: the user applies it.",
 
       inputSchema: z.object({
         taskId: z.string().describe("Story id from getTasks/getMyTasks."),
         status: z.enum(TaskStatus).optional(),
-        weight: z.number().int().min(1).max(13).optional(),
+        priority: z.enum(TaskPriority).optional().describe("New priority (importance)."),
+        estimate: z.number().int().min(1).max(13).optional().describe("New estimate in points (effort)."),
         assigneeId: z.string().optional().describe("Member id from getMembers."),
         dueDate: z.string().optional().describe("New due date, YYYY-MM-DD."),
         reason: z.string().max(300).optional().describe("One sentence on why, in plain language, with no ids."),
@@ -709,10 +726,11 @@ Use it for "what happens if I move X to Ben", "can we pull the deadline of X to 
         taskId: z.string(),
         assigneeId: z.string().optional(),
         dueDate: z.string().optional().describe("YYYY-MM-DD"),
-        weight: z.number().int().min(1).max(13).optional(),
+        estimate: z.number().int().min(1).max(13).optional().describe("New estimate in points."),
         status: z.enum(TaskStatus).optional(),
       }),
-      execute: async ({ taskId, ...change }) => {
+      execute: async ({ taskId, estimate, ...rest }) => {
+        const change = { ...rest, ...(estimate !== undefined ? { weight: estimate } : {}) };
         try {
           const task = (await databases.getDocument(DATABASE_ID, TASKS_ID, taskId).catch(() => null)) as unknown as (AITask & { workspaceId: string; $createdAt: string; $updatedAt: string }) | null;
           if (!task) return { error: "Story not found." };

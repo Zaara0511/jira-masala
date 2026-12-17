@@ -1,8 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect } from "react";
-import { useQueryState } from "nuqs";
+import { useCallback, useEffect, useRef } from "react";
+import type { SortingState } from "@tanstack/react-table";
+import { parseAsInteger, parseAsStringEnum, useQueryState } from "nuqs";
 import { Loader, PlusIcon } from "lucide-react";
 
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
@@ -15,7 +16,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataFilters } from "./data-filters";
 
-import { columns } from "./columns";
+import { columns, SERVER_SORT_KEYS } from "./columns";
+
+const TABLE_PAGE_SIZE = 25;
 import { DataTable } from "./data-table";
 
 // Kanban (drag and drop) and Calendar (react-big-calendar) are only
@@ -48,7 +51,12 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
     projectId,
     dueDate,
     weight,
+    priority,
   }] = useTaskFilters();
+  // Table paging and sorting live in the URL, so a page can be linked to.
+  const [page, setPage] = useQueryState("page", parseAsInteger.withDefault(1));
+  const [sortParam, setSortParam] = useQueryState("sort", parseAsStringEnum(["name", "dueDate", "status", "estimate", "createdAt"]));
+  const [orderParam, setOrderParam] = useQueryState("order", parseAsStringEnum(["asc", "desc"]));
   const [viewParam, setViewParam] = useQueryState("task-view");
   const view = viewParam ?? "table";
 
@@ -71,19 +79,55 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
 
   const { mutate: bulkUpdate } = useBulkUpdateTasks();
 
-  const { 
-    data: tasks, 
-    isLoading: isLoadingTasks,
-    isError: isTasksError,
-    refetch: refetchTasks,
-  } = useGetTasks({
+  const filters = {
     workspaceId,
     projectId: paramProjectId || projectId,
     assigneeId,
     status,
     dueDate,
     weight,
+    priority,
+  };
+  const filterKey = JSON.stringify(filters);
+
+  // Back to page 1 whenever the filters change.
+  const lastFilterKey = useRef(filterKey);
+  useEffect(() => {
+    if (lastFilterKey.current !== filterKey) {
+      lastFilterKey.current = filterKey;
+      if (page !== 1) setPage(1);
+    }
+  }, [filterKey, page, setPage]);
+
+  const isTable = view === "table";
+  const pageIndex = Math.max(0, page - 1);
+
+  // Table: one server page. Board and calendar: a bounded list.
+  const tablePage = useGetTasks({
+    ...filters,
+    limit: TABLE_PAGE_SIZE,
+    offset: pageIndex * TABLE_PAGE_SIZE,
+    sort: sortParam ?? undefined,
+    order: orderParam ?? undefined,
+    enabled: isTable,
   });
+  const boardList = useGetTasks({ ...filters, enabled: !isTable });
+  const active = isTable ? tablePage : boardList;
+  const tasks = active.data;
+  const isLoadingTasks = active.isLoading;
+  const isTasksError = active.isError;
+  const refetchTasks = active.refetch;
+
+  const sorting: SortingState = sortParam
+    ? [{ id: Object.keys(SERVER_SORT_KEYS).find((k) => SERVER_SORT_KEYS[k] === sortParam) ?? "name", desc: orderParam !== "asc" }]
+    : [];
+  const onSortingChange = (next: SortingState) => {
+    const first = next[0];
+    const key = first ? SERVER_SORT_KEYS[first.id] : undefined;
+    setSortParam(key ?? null);
+    setOrderParam(key ? (first.desc ? "desc" : "asc") : null);
+    setPage(1);
+  };
 
 
   const onKanbanChange = useCallback((
@@ -143,8 +187,25 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
         ) : (
           <>
             <TabsContent value="table" className="mt-0">
-              <DataTable columns={columns} data={tasks?.documents ?? []} />
+              <DataTable
+                columns={columns}
+                data={tablePage.data?.documents ?? []}
+                isFetching={tablePage.isFetching}
+                sorting={sorting}
+                onSortingChange={onSortingChange}
+                pagination={{
+                  pageIndex,
+                  pageSize: TABLE_PAGE_SIZE,
+                  total: tablePage.data?.total ?? 0,
+                  onPageChange: (next) => setPage(next + 1),
+                }}
+              />
             </TabsContent>  
+            {!isTable && tasks?.truncated && (
+              <p role="status" className="mb-3 rounded-md border bg-muted/50 p-2.5 text-sm text-muted-foreground">
+                Showing the first {tasks.documents.length} of {tasks.total} stories. Narrow the filters to see the rest, or use the table view.
+              </p>
+            )}
             <TabsContent value="kanban" className="mt-0">
               <DataKanban onChange={onKanbanChange} data={tasks?.documents ?? []} />
             </TabsContent>  

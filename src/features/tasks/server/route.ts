@@ -22,14 +22,14 @@ import {
   getDocumentOrNull,
   getDocumentsByIds,
   getUserSummaries,
-  listAllDocuments,
+  listDocumentsUpTo,
 } from "@/lib/server/documents";
 import { badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
 import { toDateKey } from "@/lib/dates";
 import { deleteTaskCascade } from "@/lib/server/cascade";
 import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
-import { Task, TaskStatus } from "../types";
+import { Task, TaskPriority, TaskStatus } from "../types";
 import { createTaskSchema, updateTaskSchema } from "../schemas";
 
 /** Load a task and check that the current user may access it (404 / 403). */
@@ -75,8 +75,114 @@ async function populateTasks(databases: Databases, tasks: Task[]) {
   });
 }
 
-const isMissingWeightAttribute = (error: unknown) =>
-  (error as { message?: string })?.message?.toLowerCase().includes("weight") ?? false;
+/** Sortable columns of the stories list (server-side). */
+const SORT_FIELDS = {
+  createdAt: "$createdAt",
+  name: "name",
+  dueDate: "dueDate",
+  status: "status",
+  estimate: "weight",
+} as const;
+
+/** Upper bound for the unpaginated (board / calendar) list. */
+export const MAX_UNPAGED_TASKS = 1000;
+export const MAX_PAGE_SIZE = 100;
+
+const listTasksQuerySchema = z.object({
+  workspaceId: z.string().min(1),
+  projectId: z.string().nullish(),
+  assigneeId: z.string().nullish(),
+  status: z.enum(TaskStatus).nullish(),
+  search: z.string().trim().max(200).nullish(),
+  /** A calendar day (YYYY-MM-DD or ISO); matches stories due that day. */
+  dueDate: z.string().nullish(),
+  /** Calendar range for the calendar view (inclusive day keys). */
+  dueFrom: z.string().nullish(),
+  dueTo: z.string().nullish(),
+  /** Estimate: a point value, or "none" for unestimated ("unweighted" kept for old links). */
+  weight: z.string().nullish(),
+  priority: z.enum(TaskPriority).nullish(),
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).optional(),
+  sort: z.enum(["createdAt", "name", "dueDate", "status", "estimate"]).optional(),
+  order: z.enum(["asc", "desc"]).optional(),
+});
+
+/**
+ * Due dates are stored as UTC midnight of their calendar day; legacy values
+ * round to the nearest UTC midnight (src/lib/dates.ts). So "due on day K"
+ * is the half-open instant range [K - 12h, K + 12h).
+ */
+function dayRange(key: string) {
+  const midnight = Date.parse(`${key}T00:00:00.000Z`);
+  return {
+    from: new Date(midnight - 12 * 3_600_000).toISOString(),
+    to: new Date(midnight + 12 * 3_600_000).toISOString(),
+  };
+}
+
+function buildTaskFilters(params: z.infer<typeof listTasksQuerySchema>): string[] {
+  const queries = [Query.equal("workspaceId", params.workspaceId)];
+  if (params.projectId) queries.push(Query.equal("projectId", params.projectId));
+  if (params.status) queries.push(Query.equal("status", params.status));
+  if (params.assigneeId) queries.push(Query.equal("assigneeId", params.assigneeId));
+  if (params.search) queries.push(Query.search("name", params.search));
+
+  if (params.weight && params.weight !== "all") {
+    if (params.weight === "none" || params.weight === "unweighted") {
+      queries.push(Query.isNull("weight"));
+    } else {
+      const points = Number(params.weight);
+      if (!Number.isInteger(points)) throw badRequest("Invalid estimate filter");
+      queries.push(Query.equal("weight", points));
+    }
+  }
+
+  // "No priority" is stored as an empty value (never the string NONE).
+  if (params.priority) {
+    queries.push(params.priority === TaskPriority.NONE ? Query.isNull("priority") : Query.equal("priority", params.priority));
+  }
+
+  if (params.dueDate) {
+    const key = toDateKey(params.dueDate);
+    if (!key) throw badRequest("Invalid due date filter");
+    const { from, to } = dayRange(key);
+    queries.push(Query.greaterThanEqual("dueDate", from), Query.lessThan("dueDate", to));
+  }
+  if (params.dueFrom) {
+    const key = toDateKey(params.dueFrom);
+    if (!key) throw badRequest("Invalid date range");
+    queries.push(Query.greaterThanEqual("dueDate", dayRange(key).from));
+  }
+  if (params.dueTo) {
+    const key = toDateKey(params.dueTo);
+    if (!key) throw badRequest("Invalid date range");
+    queries.push(Query.lessThan("dueDate", dayRange(key).to));
+  }
+  return queries;
+}
+
+/**
+ * Optional attributes added after the collection was created. If one is
+ * missing in an Appwrite project (schema not migrated yet), the write is
+ * retried without it instead of failing the whole save.
+ */
+const OPTIONAL_ATTRIBUTES = ["weight", "priority"] as const;
+
+async function writeTolerantly<T>(payload: Record<string, unknown>, write: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write();
+    } catch (error: unknown) {
+      const message = (error as { message?: string })?.message?.toLowerCase() ?? "";
+      const missing = OPTIONAL_ATTRIBUTES.find((attr) => attr in payload && message.includes(attr));
+      if (!missing || attempt >= OPTIONAL_ATTRIBUTES.length) throw error;
+      console.warn(`Appwrite Tasks collection is missing the '${missing}' attribute; saving without it.`);
+      delete payload[missing];
+    }
+  }
+}
+
 
 /**
  * Activity metadata for a story update. Status is always recorded (status
@@ -139,88 +245,54 @@ const app = new Hono()
   .get(
     "/",
     sessionMiddleware,
-    zValidator(
-      "query",
-      z.object({
-        workspaceId: z.string().min(1),
-        projectId: z.string().nullish(),
-        assigneeId: z.string().nullish(),
-        status: z.nativeEnum(TaskStatus).nullish(),
-        search: z.string().nullish(),
-        dueDate: z.string().nullish(),
-        weight: z.string().nullish(),
-      })
-    ),
+    zValidator("query", listTasksQuerySchema),
     async (c) => {
       const databases = c.get("databases");
       const user = c.get("user");
+      const params = c.req.valid("query");
 
-      const {
-        workspaceId,
-        projectId,
-        status,
-        search,
-        assigneeId,
-        dueDate,
-        weight,
-      } = c.req.valid("query");
+      await requireMember(databases, params.workspaceId, user.$id);
 
-      await requireMember(databases, workspaceId, user.$id);
-
-      const query = [
-        Query.equal("workspaceId", workspaceId),
-        Query.orderDesc("$createdAt")
+      const filters = buildTaskFilters(params);
+      const sortField = SORT_FIELDS[params.sort ?? "createdAt"];
+      const ordering = [
+        params.order === "asc" ? Query.orderAsc(sortField) : Query.orderDesc(sortField),
+        // Tie-breaker: a stable total order, so pages never repeat or skip
+        // stories that share a sort value.
+        Query.orderAsc("$id"),
       ];
 
-      if (projectId) query.push(Query.equal("projectId", projectId));
-      if (status) query.push(Query.equal("status", status));
-      if (assigneeId) query.push(Query.equal("assigneeId", assigneeId));
-      if (search) query.push(Query.search("name", search));
+      let documents: Task[];
+      let total: number;
+      let truncated = false;
 
-      const hasWeightFilter = !!weight && weight !== "all";
-      let weightQueryAdded = false;
-
-      if (hasWeightFilter) {
-        if (weight === "unweighted") {
-          query.push(Query.isNull("weight"));
-          weightQueryAdded = true;
-        } else {
-          const numWeight = parseInt(weight, 10);
-          if (!isNaN(numWeight)) {
-            query.push(Query.equal("weight", numWeight));
-            weightQueryAdded = true;
-          }
-        }
+      if (params.limit !== undefined) {
+        // Server-side page: only `limit` documents are read.
+        const page = await databases.listDocuments<Task>(DATABASE_ID, TASKS_ID, [
+          ...filters,
+          ...ordering,
+          Query.limit(params.limit),
+          Query.offset(params.offset ?? 0),
+        ]);
+        documents = page.documents;
+        total = page.total;
+      } else {
+        // Board and calendar views: bounded, never the whole collection.
+        const result = await listDocumentsUpTo<Task>(databases, TASKS_ID, [...filters, ...ordering], MAX_UNPAGED_TASKS);
+        documents = result.documents;
+        total = result.total;
+        truncated = result.truncated;
       }
 
-      let tasks: Task[];
-      try {
-        tasks = await listAllDocuments<Task>(databases, TASKS_ID, query);
-      } catch (error: unknown) {
-        // Fallback for when the 'weight' attribute / index does not exist in Appwrite yet
-        if (!weightQueryAdded) throw error;
-        tasks = await listAllDocuments<Task>(databases, TASKS_ID, query.slice(0, -1));
-        if (weight === "unweighted") {
-          tasks = tasks.filter((task) => !task.weight);
-        } else if (weight) {
-          const numWeight = parseInt(weight, 10);
-          tasks = tasks.filter((task) => task.weight === numWeight);
-        }
-      }
-
-      // Due-date filter compares calendar days, so it matches legacy
-      // local-midnight values as well as canonical ones (POT-02).
-      if (dueDate) {
-        const wanted = toDateKey(dueDate);
-        tasks = wanted ? tasks.filter((task) => toDateKey(task.dueDate) === wanted) : [];
-      }
-
-      const populatedTasks = await populateTasks(databases, tasks);
+      const populatedTasks = await populateTasks(databases, documents);
 
       return c.json({
         data: {
-          total: populatedTasks.length,
+          total,
           documents: populatedTasks,
+          limit: params.limit ?? null,
+          offset: params.offset ?? 0,
+          truncated,
         },
       });
     }
@@ -241,6 +313,7 @@ const app = new Hono()
         assigneeId,
         description,
         weight,
+        priority,
         requestId,
       } = c.req.valid("json");
 
@@ -288,6 +361,8 @@ const app = new Hono()
 
       if (description) documentPayload.description = description;
       if (weight !== undefined && weight !== null) documentPayload.weight = weight;
+      // "No priority" is stored as no value, so old and new stories agree.
+      if (priority && priority !== TaskPriority.NONE) documentPayload.priority = priority;
 
       const documentId = requestId ?? ID.unique();
       const create = () =>
@@ -295,14 +370,7 @@ const app = new Hono()
 
       let task: Task;
       try {
-        try {
-          task = await create();
-        } catch (error: unknown) {
-          if (documentPayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
-          console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
-          delete documentPayload.weight;
-          task = await create();
-        }
+        task = await writeTolerantly(documentPayload, create);
       } catch (error: unknown) {
         // Two identical requests raced: the document ID is unique, so the
         // loser gets a 409 from Appwrite and returns the winner's story.
@@ -364,6 +432,7 @@ const app = new Hono()
         dueDate,
         assigneeId,
         weight,
+        priority,
         workspaceId,
         expectedUpdatedAt,
       } = c.req.valid("json");
@@ -401,20 +470,15 @@ const app = new Hono()
       if (assigneeId !== undefined) updatePayload.assigneeId = assigneeId;
       if (description !== undefined) updatePayload.description = description;
       if (weight !== undefined) updatePayload.weight = weight;
+      if (priority !== undefined) updatePayload.priority = priority === TaskPriority.NONE ? null : priority;
 
       if (Object.keys(updatePayload).length === 0) {
         throw badRequest("No changes were provided");
       }
 
-      let task: Task;
-      try {
-        task = await databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload);
-      } catch (error: unknown) {
-        if (updatePayload.weight === undefined || !isMissingWeightAttribute(error)) throw error;
-        console.warn("Appwrite Tasks collection is missing the 'weight' attribute; saving without weight.");
-        delete updatePayload.weight;
-        task = await databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload);
-      }
+      const task = await writeTolerantly(updatePayload, () =>
+        databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, updatePayload),
+      );
 
       const changeDescriptions = [];
       if (existingTask.status !== task.status) changeDescriptions.push(`Status changed from ${existingTask.status} to ${task.status}`);

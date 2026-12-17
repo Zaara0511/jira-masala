@@ -3,7 +3,7 @@ import { z } from "zod";
 import { dateKeyToStorage, toDateKey } from "@/lib/dates";
 import { MAX_STORY_DESCRIPTION, MAX_STORY_NAME } from "@/lib/limits";
 
-import { TaskStatus } from "./types";
+import { TaskPriority, TaskStatus } from "./types";
 
 const name = z
   .string({ error: "Required" })
@@ -16,10 +16,14 @@ const description = z
   .max(MAX_STORY_DESCRIPTION, `Must be ${MAX_STORY_DESCRIPTION} characters or fewer`)
   .optional();
 
+/** Estimate in points, stored as `weight` (see src/lib/story-scales.ts). */
 const weight = z.preprocess(
   (val) => (val === "" || val === null || val === undefined ? undefined : Number(val)),
   z.number().int().min(1).max(13).optional(),
 );
+
+/** Optional priority; omitted means "no priority". */
+const priority = z.enum(TaskPriority).optional();
 
 /**
  * Due date sent to the API: a `YYYY-MM-DD` date key (preferred) or an ISO
@@ -60,6 +64,7 @@ export const createTaskSchema = z.object({
   assigneeId: z.string({ error: "Required" }).trim().min(1, "Required"),
   description,
   weight,
+  priority,
   requestId: requestIdField,
 });
 
@@ -86,6 +91,7 @@ export const taskFormSchema = z.object({
   assigneeId: z.string({ error: "Required" }).trim().min(1, "Required"),
   description,
   weight,
+  priority,
 });
 
 export type TaskFormValues = z.output<typeof taskFormSchema>;

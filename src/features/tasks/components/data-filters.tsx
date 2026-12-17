@@ -1,4 +1,5 @@
-import { FolderIcon, ListChecksIcon, ScaleIcon, UserIcon } from "lucide-react";
+import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, UserIcon } from "lucide-react";
+import { ESTIMATE_OPTIONS, PRIORITY_OPTIONS } from "@/lib/story-scales";
 
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
@@ -14,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { TaskStatus } from "../types";
+import { TaskPriority, TaskStatus } from "../types";
 import { useTaskFilters } from "../hooks/use-task-filters";
 
 interface DataFiltersProps {
@@ -45,6 +46,7 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
     projectId,
     dueDate,
     weight,
+    priority,
   }, setFilters] = useTaskFilters();
 
   const onStatusChange = (value: string) => {
@@ -131,50 +133,41 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
         </Select>
       )}
       <Select
-        defaultValue={weight ?? undefined}
-        onValueChange={(value) => onWeightChange(value)}
+        value={priority ?? "all"}
+        onValueChange={(value) => setFilters({ priority: value === "all" ? null : (value as TaskPriority) })}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by priority">
           <div className="flex items-center pr-2">
-            <ScaleIcon className="size-4 mr-2" />
-            <SelectValue placeholder="All weights" />
+            <FlagIcon className="size-4 mr-2" aria-hidden />
+            <SelectValue placeholder="All priorities" />
           </div>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All weights</SelectItem>
+          <SelectItem value="all">All priorities</SelectItem>
           <SelectSeparator />
-          <SelectItem value="5">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-red-500" />
-              <span>5 · Critical</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="4">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-orange-500" />
-              <span>4 · High</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="3">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-amber-500" />
-              <span>3 · Medium</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="2">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-blue-500" />
-              <span>2 · Low</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="1">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-slate-500" />
-              <span>1 · Very Low</span>
-            </div>
-          </SelectItem>
+          {PRIORITY_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        value={weight === "unweighted" ? "none" : weight ?? "all"}
+        onValueChange={(value) => onWeightChange(value)}
+      >
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by estimate">
+          <div className="flex items-center pr-2">
+            <ScaleIcon className="size-4 mr-2" aria-hidden />
+            <SelectValue placeholder="All estimates" />
+          </div>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All estimates</SelectItem>
           <SelectSeparator />
-          <SelectItem value="unweighted">Unweighted</SelectItem>
+          {ESTIMATE_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>
+          ))}
+          <SelectSeparator />
+          <SelectItem value="none">No estimate</SelectItem>
         </SelectContent>
       </Select>
       <DatePicker

@@ -10,7 +10,8 @@ import { useChangeImpact, type ProposedChanges } from "@/features/insights/api/u
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetTask } from "@/features/tasks/api/use-get-task";
 import { useUpdateTask } from "@/features/tasks/api/use-update-task";
-import { TaskStatus } from "@/features/tasks/types";
+import { TaskPriority, TaskStatus } from "@/features/tasks/types";
+import { PRIORITY_LABEL, priorityOf } from "@/lib/story-scales";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { toDateKey } from "@/lib/dates";
 import { cn, snakeCaseToTitleCase } from "@/lib/utils";
@@ -20,7 +21,9 @@ import { getProposal, markCreated } from "../lib/proposal-store";
 export interface TaskUpdateProposal {
   taskId: string;
   status?: TaskStatus;
-  weight?: number;
+  priority?: TaskPriority;
+  /** Estimate in points. */
+  estimate?: number;
   assigneeId?: string;
   dueDate?: string;
   reason?: string;
@@ -42,7 +45,7 @@ export const TaskUpdatePreview = ({ proposal, proposalId }: { proposal: TaskUpda
 
   const changes: ProposedChanges = {
     ...(proposal.status ? { status: proposal.status } : {}),
-    ...(proposal.weight ? { weight: proposal.weight } : {}),
+    ...(proposal.estimate ? { weight: proposal.estimate } : {}),
     ...(proposal.assigneeId ? { assigneeId: proposal.assigneeId } : {}),
     ...(proposal.dueDate ? { dueDate: proposal.dueDate } : {}),
   };
@@ -69,7 +72,8 @@ export const TaskUpdatePreview = ({ proposal, proposalId }: { proposal: TaskUpda
 
   const rows: Array<{ label: string; from: string; to: string }> = [];
   if (proposal.status && proposal.status !== task.status) rows.push({ label: "Status", from: snakeCaseToTitleCase(task.status), to: snakeCaseToTitleCase(proposal.status) });
-  if (proposal.weight && proposal.weight !== task.weight) rows.push({ label: "Weight", from: String(task.weight ?? "—"), to: String(proposal.weight) });
+  if (proposal.priority && proposal.priority !== priorityOf(task)) rows.push({ label: "Priority", from: PRIORITY_LABEL[priorityOf(task)], to: PRIORITY_LABEL[proposal.priority] });
+  if (proposal.estimate && proposal.estimate !== task.weight) rows.push({ label: "Estimate", from: task.weight ? `${task.weight} pts` : "—", to: `${proposal.estimate} pts` });
   if (proposal.assigneeId && proposal.assigneeId !== task.assigneeId) rows.push({ label: "Assignee", from: task.assignee?.name ?? "Former member", to: memberName(proposal.assigneeId) });
   const currentDue = toDateKey(task.dueDate);
   const proposedDue = toDateKey(proposal.dueDate);
@@ -81,7 +85,8 @@ export const TaskUpdatePreview = ({ proposal, proposalId }: { proposal: TaskUpda
         param: { taskId: task.$id },
         json: {
           ...(proposal.status ? { status: proposal.status } : {}),
-          ...(proposal.weight ? { weight: proposal.weight } : {}),
+          ...(proposal.estimate ? { weight: proposal.estimate } : {}),
+          ...(proposal.priority ? { priority: proposal.priority } : {}),
           ...(proposal.assigneeId ? { assigneeId: proposal.assigneeId } : {}),
           ...(proposedDue ? { dueDate: proposedDue } : {}),
           // Refuse to overwrite a change made after this card was shown.
@@ -93,7 +98,8 @@ export const TaskUpdatePreview = ({ proposal, proposalId }: { proposal: TaskUpda
           const ok =
             (!proposal.status || data.status === proposal.status) &&
             (!proposal.assigneeId || data.assigneeId === proposal.assigneeId) &&
-            (!proposal.weight || data.weight === proposal.weight) &&
+            (!proposal.estimate || data.weight === proposal.estimate) &&
+            (!proposal.priority || priorityOf(data) === proposal.priority) &&
             (!proposedDue || toDateKey(data.dueDate) === proposedDue);
           if (ok) markCreated(proposalId, data.$id, true);
           setState(ok ? "applied" : "mismatch");

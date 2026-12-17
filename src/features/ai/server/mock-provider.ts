@@ -15,7 +15,7 @@ import type {
  * exercise the real server pipeline without calling OpenAI or Gemini.
  *
  * Script:
- *   "create a story named "X" in project "P" due YYYY-MM-DD status S weight N assigned to me"
+ *   "create a story named "X" in project "P" due YYYY-MM-DD status S weight N [priority P] assigned to me"
  *       → getProjects, getMembers, then proposeStory with those fields
  *   "what is assigned to me"  → getMyTasks, then a list with the due dates
  *   "what is blocking"        → getBottlenecks, then the headline and evidence
@@ -149,7 +149,8 @@ export function createMockModel(): LanguageModelV4 {
                 dueDate: userText.match(/due (\d{4}-\d{2}-\d{2})/i)?.[1],
                 status: statusWord === "TODO" ? "TODO" : statusWord,
                 assigneeId: /assigned to me/i.test(userText) ? me?.id : undefined,
-                priority: Number(userText.match(/weight (\d+)/i)?.[1] ?? 0) || undefined,
+                estimate: Number(userText.match(/weight (\d+)/i)?.[1] ?? 0) || undefined,
+                priority: userText.match(/priority (urgent|high|medium|low)/i)?.[1]?.toUpperCase(),
                 acceptanceCriteria: ["It works"],
                 subtasks: [],
               }),

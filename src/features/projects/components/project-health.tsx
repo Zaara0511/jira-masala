@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
 import { format } from "date-fns";
 import {
   Bar,
@@ -313,9 +314,8 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   <span className="text-xs text-muted-foreground">
                     {task.assigneeName}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    Weight {task.weight}
-                  </span>
+                  <TaskPriorityBadge priority={task.priority} />
+                  <TaskEstimateBadge weight={task.estimate} showEmpty={false} />
                   {dueDateToLocalDate(task.dueDate) && (
                     <span className="text-xs text-muted-foreground">
                       {format(dueDateToLocalDate(task.dueDate)!, "MMM d, yyyy")}

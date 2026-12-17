@@ -7,7 +7,7 @@ import { DottedSeparator } from "@/components/dotted-separator";
 
 import { TaskDate } from "./task-date";
 import { TaskActions } from "./task-actions";
-import { TaskWeightBadge } from "./task-weight-badge";
+import { TaskEstimateBadge, TaskPriorityBadge } from "./story-badges";
 
 import { PopulatedTask, Task } from "../types";
 
@@ -38,7 +38,7 @@ export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
           fallbackClassName="text-[10px]"
         />
         <div className="size-1 rounded-full bg-border" aria-hidden />
-        <TaskDate value={task.dueDate} className="text-xs" />
+        <TaskDate value={task.dueDate} status={task.status} className="text-xs" />
       </div>
       <div className="flex items-center justify-between gap-x-2">
         <div className="flex items-center gap-x-1.5 min-w-0">
@@ -49,9 +49,10 @@ export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
           />
           <span className="text-xs font-medium truncate">{task.project?.name ?? "No project"}</span>
         </div>
-        {task.weight ? (
-          <TaskWeightBadge weight={task.weight} className="shrink-0" />
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          <TaskPriorityBadge priority={task.priority} />
+          <TaskEstimateBadge weight={task.weight} showEmpty={false} />
+        </div>
       </div>
     </div>
   );

@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/select";
 import { useCreateTask } from "@/features/tasks/api/use-create-task";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
-import { TaskStatus } from "@/features/tasks/types";
+import { TaskPriority, TaskStatus } from "@/features/tasks/types";
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { MemberAvatar } from "@/features/members/components/member-avatar";
@@ -34,9 +35,11 @@ export interface TaskProposal {
   status?: TaskStatus;
   assigneeId?: string;
   assigneeName?: string;
-  priority?: number;
+  /** Estimate in points. */
+  estimate?: number;
+  priority?: TaskPriority;
   acceptanceCriteria: string[];
-  subtasks: { title: string; description?: string; priority?: number }[];
+  subtasks: { title: string; description?: string; estimate?: number }[];
 }
 
 interface Props {
@@ -98,7 +101,8 @@ export const TaskGenerationPreview = ({ proposal, proposalId }: Props) => {
           workspaceId,
           status,
           dueDate: localDateToKey(dueDate),
-          weight: proposal.priority,
+          weight: proposal.estimate,
+          ...(proposal.priority ? { priority: proposal.priority } : {}),
           assigneeId,
           // BUG-05: the same key for every attempt, so the server can never
           // create this story twice.
@@ -150,8 +154,11 @@ export const TaskGenerationPreview = ({ proposal, proposalId }: Props) => {
               {projectName ?? "Unknown project"}
             </p>
           </Field>
-          <Field label="Weight">
-            <p>{proposal.priority ?? "None"}</p>
+          <Field label="Priority / Estimate">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <TaskPriorityBadge priority={proposal.priority} showNone />
+              <TaskEstimateBadge weight={proposal.estimate} />
+            </div>
           </Field>
         </div>
 

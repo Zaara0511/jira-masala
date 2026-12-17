@@ -31,6 +31,7 @@ export const toInsightTask = (task: Task): InsightTask => ({
   projectId: task.projectId,
   dueDate: task.dueDate ?? null,
   weight: typeof task.weight === "number" ? task.weight : null,
+  priority: task.priority ?? null,
   createdAt: task.$createdAt,
   updatedAt: task.$updatedAt,
 });

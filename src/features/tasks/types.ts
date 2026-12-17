@@ -11,12 +11,13 @@ export enum TaskStatus {
   DONE = "DONE"
 };
 
-export enum TaskWeight {
-  VERY_LOW = 1,
-  LOW = 2,
-  MEDIUM = 3,
-  HIGH = 4,
-  CRITICAL = 5,
+/** Story priority (separate from the estimate, see src/lib/story-scales.ts). */
+export enum TaskPriority {
+  URGENT = "URGENT",
+  HIGH = "HIGH",
+  MEDIUM = "MEDIUM",
+  LOW = "LOW",
+  NONE = "NONE",
 };
 
 export type Task = Models.Document & {
@@ -28,7 +29,10 @@ export type Task = Models.Document & {
   position: number;
   dueDate: string;
   description?: string;
+  /** Estimate in points (the stored attribute keeps its historical name). */
   weight?: number;
+  /** Optional; missing on stories created before Phase 1 (reads as NONE). */
+  priority?: TaskPriority;
 };
 
 
@@ -39,4 +43,15 @@ export type Task = Models.Document & {
 export type PopulatedTask = Task & {
   project: Project | null;
   assignee: (Member & { name: string; email: string }) | null;
+  /** Dependency summary (see docs/STORY_DEPENDENCY_ENGINE.md). */
+  dependencies?: DependencySummary;
 };
+
+export interface DependencySummary {
+  /** Stories this one is blocked by (any status). */
+  blockedBy: number;
+  /** Of those, how many are not finished: > 0 means this story is blocked. */
+  openBlockers: number;
+  /** Unfinished stories waiting on this one. */
+  blocking: number;
+}

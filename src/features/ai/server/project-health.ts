@@ -16,7 +16,8 @@ import {
   MEMBERS_ID,
   PROJECTS_ID,
 } from "@/config";
-import { TaskStatus } from "@/features/tasks/types";
+import { TaskPriority as TaskPriorityLevel, TaskStatus } from "@/features/tasks/types";
+import { estimateOf, hasEstimate, isHighPriority, PRIORITY_LABEL, PRIORITY_RANK, priorityOf } from "@/lib/story-scales";
 import { createAdminClient } from "@/lib/appwrite";
 import { diffDateKeys, toDateKey, todayKey, type DateKey } from "@/lib/dates";
 import { listAllDocuments } from "@/lib/server/documents";
@@ -58,7 +59,7 @@ export interface MemberWorkloadSummary {
   upcomingDeadlines: number;
   workloadScore: number;
   workloadLevel: string;
-  /** percentage of total project weight this member owns */
+  /** percentage of the project's open estimate points this member owns */
   weightShare: number;
 }
 
@@ -66,7 +67,10 @@ export interface TaskPriority {
   taskName: string;
   status: TaskStatus;
   dueDate: string | null;
-  weight: number;
+  /** Story priority (separate field since Phase 1). */
+  priority: TaskPriorityLevel;
+  /** Estimate in points; null when the story has none. */
+  estimate: number | null;
   assigneeName: string;
   priorityScore: number;
   reasons: string[];
@@ -135,6 +139,7 @@ interface RawTask {
   projectId: string;
   dueDate?: string;
   weight?: number;
+  priority?: string;
   description?: string;
 }
 
@@ -166,7 +171,8 @@ export async function analyzeProjectHealth(
   projectId: string,
   options: AnalyzeOptions = {},
 ): Promise<ProjectHealthResult> {
-  const HIGH_WEIGHT_THRESHOLD = 4; // weight >= 4 is "high priority"
+  // Since Phase 1: "high priority" means the priority field (High or
+  // Urgent), and size means the estimate. They used to share `weight`.
 
   // ── 1. Fetch data ──────────────────────────────────────────────
 
@@ -235,7 +241,7 @@ export async function analyzeProjectHealth(
   });
 
   const highPriorityPending = incompleteTasks.filter(
-    (t) => (t.weight ?? 1) >= HIGH_WEIGHT_THRESHOLD,
+    (t) => isHighPriority(t),
   );
 
   const statusDistribution: StatusDistribution = {
@@ -260,7 +266,8 @@ export async function analyzeProjectHealth(
     tasksByAssignee.set(t.assigneeId, list);
   }
 
-  const totalProjectWeight = incompleteTasks.reduce((s, t) => s + (t.weight ?? 1), 0);
+  // Same unestimated default as the workload engine (DEFAULT_ESTIMATE).
+  const totalProjectWeight = incompleteTasks.reduce((s, t) => s + estimateOf(t), 0);
 
   const memberWorkloads: MemberWorkloadSummary[] = members.map((m) => {
     const memberTasks = tasksByAssignee.get(m.$id) || [];
@@ -343,7 +350,7 @@ export async function analyzeProjectHealth(
 
   // 5a. Overdue tasks
   if (overdueTasks.length > 0) {
-    const highOverdue = overdueTasks.filter((t) => (t.weight ?? 1) >= HIGH_WEIGHT_THRESHOLD);
+    const highOverdue = overdueTasks.filter((t) => isHighPriority(t));
     const severity: RiskSeverity =
       highOverdue.length >= 3 ? "CRITICAL" : overdueTasks.length >= 3 ? "HIGH" : "MEDIUM";
 
@@ -359,14 +366,14 @@ export async function analyzeProjectHealth(
       metric: overdueTasks.length,
       recommendation:
         overdueTasks.length >= 3
-          ? "Prioritize overdue high-weight tasks before taking on new work."
+          ? "Prioritize overdue high-priority tasks before taking on new work."
           : "Address the overdue task as soon as possible.",
     });
   }
 
   // 5b. Deadline pressure
   const urgentSoon = [...dueTodayTasks, ...dueSoonTasks];
-  const highPrioritySoon = urgentSoon.filter((t) => (t.weight ?? 1) >= HIGH_WEIGHT_THRESHOLD);
+  const highPrioritySoon = urgentSoon.filter((t) => isHighPriority(t));
   if (urgentSoon.length > 0) {
     const severity: RiskSeverity =
       highPrioritySoon.length >= 3 ? "CRITICAL" : highPrioritySoon.length >= 1 ? "HIGH" : "MEDIUM";
@@ -429,7 +436,7 @@ export async function analyzeProjectHealth(
 
   // 5e. High-priority backlog
   const highPriorityInBacklog = notStartedTasks.filter(
-    (t) => (t.weight ?? 1) >= HIGH_WEIGHT_THRESHOLD,
+    (t) => isHighPriority(t),
   );
   if (highPriorityInBacklog.length >= 2) {
     const severity: RiskSeverity = highPriorityInBacklog.length >= 5 ? "HIGH" : "MEDIUM";
@@ -479,11 +486,15 @@ export async function analyzeProjectHealth(
   // ── 6. Priority Recommendations ───────────────────────────────
   //
   // Deterministic priority score for each incomplete task.
-  //   priorityScore = urgencyScore * weight
+  //   priorityScore = urgencyScore * priorityFactor
+  //   priorityFactor = 1 + 0.5 * rank (No priority 1 … Urgent 3)
   //
+  // Before Phase 1 this multiplied by `weight`, so bigger stories looked
+  // more important. Size is an estimate, not a priority, and no longer
+  // inflates the ranking.
   const priorityRecommendations: TaskPriority[] = incompleteTasks
     .map((t) => {
-      const weight = t.weight ?? 1;
+      const priority = priorityOf(t);
       const reasons: string[] = [];
       let urgency = 1;
 
@@ -514,18 +525,19 @@ export async function analyzeProjectHealth(
         reasons.push("Currently in progress");
       }
 
-      // High weight
-      if (weight >= HIGH_WEIGHT_THRESHOLD) {
-        reasons.push("High priority");
+      if (isHighPriority(t)) {
+        reasons.push(`${PRIORITY_LABEL[priority]} priority`);
       }
 
-      const priorityScore = Math.round(urgency * weight * 100) / 100;
+      const priorityFactor = 1 + 0.5 * PRIORITY_RANK[priority];
+      const priorityScore = Math.round(urgency * priorityFactor * 100) / 100;
 
       return {
         taskName: t.name,
         status: t.status,
         dueDate: toDateKey(t.dueDate),
-        weight,
+        priority,
+        estimate: hasEstimate(t) ? t.weight! : null,
         assigneeName: memberName(t.assigneeId),
         priorityScore,
         reasons,

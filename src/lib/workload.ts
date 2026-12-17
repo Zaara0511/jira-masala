@@ -1,5 +1,6 @@
 import { TaskStatus } from "@/features/tasks/types";
 import { diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
+import { DEFAULT_ESTIMATE } from "@/lib/story-scales";
 
 /**
  * ─── CANONICAL TASK 1 WORKLOAD ENGINE ─────────────────────────────
@@ -16,8 +17,12 @@ import { diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
  * Do NOT duplicate this formula anywhere else.
  */
 
-/** Default weight applied to unweighted tasks (Task 1 convention: MEDIUM). */
-export const DEFAULT_TASK_WEIGHT = 3;
+/**
+ * Default estimate applied to unestimated stories (Task 1 convention:
+ * MEDIUM). `weight` is the story's estimate in points; priority is a
+ * separate field and does not affect workload (src/lib/story-scales.ts).
+ */
+export const DEFAULT_TASK_WEIGHT = DEFAULT_ESTIMATE;
 
 /** Deadline window used by Task 1 (and Project Health): tasks due within 3 days. */
 export const DUE_SOON_DAYS = 3;

@@ -53,6 +53,32 @@ export async function listAllDocuments<T extends Models.Document>(
   throw new Error(`listAllDocuments: more than ${MAX_PAGES * PAGE_SIZE} documents in ${collectionId}`);
 }
 
+/**
+ * Like listAllDocuments, but stops after `cap` documents. Returns the real
+ * total (from Appwrite) and whether the result was cut off, so a view can say
+ * "showing the first N of M" instead of silently loading everything.
+ */
+export async function listDocumentsUpTo<T extends Models.Document>(
+  databases: Databases,
+  collectionId: string,
+  queries: string[],
+  cap: number,
+): Promise<{ documents: T[]; total: number; truncated: boolean }> {
+  const documents: T[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  while (documents.length < cap) {
+    const pageQueries = [...queries, Query.limit(Math.min(PAGE_SIZE, cap - documents.length))];
+    if (cursor) pageQueries.push(Query.cursorAfter(cursor));
+    const result = await databases.listDocuments<T>(DATABASE_ID, collectionId, pageQueries);
+    total = result.total;
+    documents.push(...result.documents);
+    if (result.documents.length === 0 || documents.length >= total) break;
+    cursor = result.documents[result.documents.length - 1].$id;
+  }
+  return { documents, total, truncated: total > documents.length };
+}
+
 /** Fetch documents by ID in batches of 100 (Appwrite's per-query value limit). */
 export async function getDocumentsByIds<T extends Models.Document>(
   databases: Databases,

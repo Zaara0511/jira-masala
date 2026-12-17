@@ -14,7 +14,8 @@ import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { useCreateTaskModal } from "@/features/tasks/hooks/use-create-task-modal";
 import { useCreateProjectModal } from "@/features/projects/hooks/use-create-project-modal";
 import { useGetWorkspaceAnalytics } from "@/features/workspaces/api/use-get-workspace-analytics";
-import { TaskWeightBadge } from "@/features/tasks/components/task-weight-badge";
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
+import { isTerminal } from "@/lib/story-scales";
 
 
 import { Button } from "@/components/ui/button";
@@ -28,9 +29,11 @@ import { cn } from "@/lib/utils";
 import { localDateToKey, relativeDue } from "@/lib/dates";
 
 /** BUG-27: "in 4 days" / "2 years ago", red when overdue. */
-const DueLabel = ({ value }: { value: string }) => {
+const DueLabel = ({ value, status }: { value: string; status: string }) => {
   const rel = relativeDue(value, localDateToKey(new Date()));
   if (!rel) return <span className="truncate">No due date</span>;
+  // A finished story is never overdue; say it is done instead.
+  if (isTerminal(status)) return <span className="truncate">Done</span>;
   return (
     <span className={cn("truncate", rel.overdue && "text-red-600 font-medium")}>
       {rel.overdue ? `Overdue · ${rel.label.toLowerCase()}` : `Due ${rel.label.toLowerCase()}`}
@@ -42,7 +45,8 @@ export const WorkspaceIdClient = () => {
   const workspaceId = useWorkspaceId();
 
   const { data: analytics, isLoading: isLoadingAnalytics } = useGetWorkspaceAnalytics({ workspaceId });
-  const { data: tasks, isLoading: isLoadingTasks } = useGetTasks({ workspaceId });
+  // The 10 newest stories; the card links to the full, paginated list.
+  const { data: tasks, isLoading: isLoadingTasks } = useGetTasks({ workspaceId, limit: 10 });
   const { data: projects, isLoading: isLoadingProjects } = useGetProjects({ workspaceId });
   const { data: members, isLoading: isLoadingMembers } = useGetMembers({ workspaceId });
 
@@ -101,9 +105,10 @@ export const TaskList = ({ data, total }: TaskListProps) => {
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between gap-x-2">
                       <p className="text-lg font-medium truncate">{task.name}</p>
-                      {task.weight ? (
-                        <TaskWeightBadge weight={task.weight} className="shrink-0" />
-                      ) : null}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <TaskPriorityBadge priority={task.priority} />
+                        <TaskEstimateBadge weight={task.weight} showEmpty={false} />
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-x-2 min-w-0">
@@ -111,7 +116,7 @@ export const TaskList = ({ data, total }: TaskListProps) => {
                       <div className="size-1 rounded-full bg-neutral-300" />
                       <div className="text-sm text-muted-foreground flex items-center">
                         <CalendarIcon className="size-3 mr-1" />
-                        <DueLabel value={task.dueDate} />
+                        <DueLabel value={task.dueDate} status={task.status} />
                       </div>
                     </div>
                   </CardContent>

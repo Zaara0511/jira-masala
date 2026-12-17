@@ -2,10 +2,13 @@ import { format } from "date-fns";
 
 import { cn } from "@/lib/utils";
 import { dueDateToLocalDate, localDateToKey, relativeDue } from "@/lib/dates";
+import { isTerminal } from "@/lib/story-scales";
 
 interface TaskDateProps {
   value: string;
   className?: string;
+  /** A finished story is never shown as overdue or urgent; its date is kept. */
+  status?: string;
 };
 
 /**
@@ -13,9 +16,17 @@ interface TaskDateProps {
  * (POT-02), coloured by urgency in calendar days (POT-03), with an explicit
  * "Overdue" marker (BUG-27).
  */
-export const TaskDate = ({ value, className }: TaskDateProps) => {
+export const TaskDate = ({ value, className, status }: TaskDateProps) => {
   const day = dueDateToLocalDate(value);
   if (!day) return <span className="text-muted-foreground">No due date</span>;
+
+  if (isTerminal(status)) {
+    return (
+      <div className="text-muted-foreground" title="Completed">
+        <span className={cn("truncate", className)}>{format(day, "PPP")}</span>
+      </div>
+    );
+  }
 
   const rel = relativeDue(value, localDateToKey(new Date()))!;
 

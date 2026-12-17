@@ -46,15 +46,12 @@ import { Sparkles } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { ESTIMATE_OPTIONS } from "@/lib/story-scales";
+import { PrioritySelect } from "./story-fields";
+import { TaskPriority } from "../types";
 
-const FIBONACCI_WEIGHTS = [
-  { value: 1, label: "Trivial" },
-  { value: 2, label: "Small" },
-  { value: 3, label: "Medium" },
-  { value: 5, label: "Moderate" },
-  { value: 8, label: "Large" },
-  { value: 13, label: "Very large" },
-];
+/** Point values and their meaning, from the shared scale. */
+const ESTIMATES = ESTIMATE_OPTIONS.map((o) => ({ value: o.value, label: o.label.split(" · ")[1] }));
 
 export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
@@ -96,7 +93,8 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
           const proposal = part.input as {
             title?: string;
             projectId?: string;
-            priority?: number;
+            estimate?: number;
+            priority?: TaskPriority;
             dueDate?: string;
             status?: TaskStatus;
             assigneeId?: string;
@@ -115,9 +113,12 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
             form.setValue("projectId", proposal.projectId);
           }
 
-          // Weight
-          if (proposal.priority !== undefined) {
-            form.setValue("weight", proposal.priority);
+          // Estimate (points) and priority are separate fields.
+          if (proposal.estimate !== undefined) {
+            form.setValue("weight", proposal.estimate);
+          }
+          if (proposal.priority) {
+            form.setValue("priority", proposal.priority);
           }
 
           // Due Date
@@ -164,7 +165,8 @@ Return:
 - a suitable assignee
 - a realistic future due date
 - an appropriate initial status
-- an appropriate Fibonacci weight
+- an estimate in points (1, 2, 3, 5, 8 or 13)
+- a priority (URGENT, HIGH, MEDIUM, LOW or NONE) only if the request implies one
 
 Use real project and member data from the available tools.
 Do not create anything in the database.
@@ -182,7 +184,7 @@ Only propose the story so the form can be auto-filled.`,
   };
 
   const currentWeight = form.watch("weight");
-  const selectedWeightObj = FIBONACCI_WEIGHTS.find(w => w.value === currentWeight);
+  const selectedWeightObj = ESTIMATES.find(w => w.value === currentWeight);
 
   return (
     <Card className="w-full h-full border-none shadow-none rounded-xl bg-neutral-50/50 dark:bg-neutral-900/50">
@@ -395,26 +397,43 @@ Only propose the story so the form can be auto-filled.`,
             {/* Planning Section */}
             <section>
               <h3 className="font-medium text-sm mb-1.5">Planning</h3>
-              <p className="text-xs text-muted-foreground mb-5">Estimate the size and complexity of this story.</p>
+              <p className="text-xs text-muted-foreground mb-5">How important it is, and how much effort it takes.</p>
 
-              <div className="bg-card p-5 rounded-xl border shadow-sm">
+              <div className="bg-card p-5 rounded-xl border shadow-sm space-y-5">
+                <FormField
+                  control={form.control}
+                  name="priority"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-3 block">
+                        Priority
+                      </FormLabel>
+                      <FormControl>
+                        <PrioritySelect value={field.value} onChange={field.onChange} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
                 <FormField
                   control={form.control}
                   name="weight"
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-3 block">
-                        Weight
+                        Estimate (points)
                       </FormLabel>
                       <FormControl>
-                        <div className="flex flex-col gap-3">
+                        <div className="flex flex-col gap-3" role="group" aria-label="Estimate in points">
                           <div className="flex flex-wrap gap-2">
-                            {FIBONACCI_WEIGHTS.map(({ value }) => {
+                            {ESTIMATES.map(({ value }) => {
                               const isSelected = field.value === value;
                               return (
                                 <button
                                   key={value}
                                   type="button"
+                                  aria-pressed={isSelected}
+                                  aria-label={`${value} points`}
                                   onClick={() => field.onChange(isSelected ? undefined : value)}
                                   className={cn(
                                     "flex items-center justify-center w-12 h-10 rounded-lg text-sm font-medium transition-colors border",

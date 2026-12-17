@@ -1,8 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
-import { TaskStatus } from "../types";
+import { TaskPriority, TaskStatus } from "../types";
+
+export type TaskSort = "createdAt" | "name" | "dueDate" | "status" | "estimate";
 
 interface UseGetTasksProps {
   workspaceId: string;
@@ -11,7 +14,15 @@ interface UseGetTasksProps {
   search?: string | null;
   assigneeId?: string | null;
   dueDate?: string | null;
+  /** Estimate filter: a point value or "none". */
   weight?: string | null;
+  priority?: TaskPriority | null;
+  /** When set, the server returns one page of this size (table view). */
+  limit?: number;
+  offset?: number;
+  sort?: TaskSort;
+  order?: "asc" | "desc";
+  enabled?: boolean;
 };
 
 export const useGetTasks = ({
@@ -22,18 +33,15 @@ export const useGetTasks = ({
   assigneeId,
   dueDate,
   weight,
+  priority,
+  limit,
+  offset,
+  sort,
+  order,
+  enabled = true,
 }: UseGetTasksProps) => {
   const query = useQuery({
-    queryKey: [
-      "tasks",
-      workspaceId,
-      projectId,
-      status,
-      search,
-      assigneeId,
-      dueDate,
-      weight,
-    ],
+    queryKey: ["tasks", workspaceId, projectId, status, search, assigneeId, dueDate, weight, priority, limit, offset, sort, order],
     queryFn: async () => {
       const response = await client.api.tasks.$get({
         query: {
@@ -44,18 +52,25 @@ export const useGetTasks = ({
           search: search ?? undefined,
           dueDate: dueDate ?? undefined,
           weight: weight ?? undefined,
+          priority: priority ?? undefined,
+          limit: limit !== undefined ? String(limit) : undefined,
+          offset: offset !== undefined ? String(offset) : undefined,
+          sort,
+          order,
         },
       });
 
-
       if (!response.ok) {
-        throw new Error("Failed to fetch tasks");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to fetch stories"));
       }
 
       const { data } = await response.json();
 
       return data;
     },
+    enabled: enabled && !!workspaceId,
+    // Keep the current page visible while the next one loads.
+    placeholderData: limit !== undefined ? keepPreviousData : undefined,
   });
 
   return query;

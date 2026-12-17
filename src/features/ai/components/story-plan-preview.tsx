@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskPriority } from "@/features/tasks/types";
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
 import { useState } from "react";
 import {
   Card,
@@ -35,7 +37,8 @@ import { getProposal, markCreated, requestIdFor } from "../lib/proposal-store";
 export interface StoryPlanSubtask {
   title: string;
   description?: string;
-  priority?: number;
+  /** Estimate in points. */
+  estimate?: number;
   dueDate: string;
   suggestedAssigneeId?: string;
   suggestedAssigneeName?: string;
@@ -58,7 +61,9 @@ export interface StoryPlanProposal {
     description: string;
     projectId: string;
     projectName: string;
-    priority?: number;
+    /** Estimate in points. */
+    estimate?: number;
+    priority?: TaskPriority;
     acceptanceCriteria: string[];
     dueDate: string;
     suggestedAssigneeId?: string;
@@ -78,14 +83,6 @@ const dueLabel = (value: string) => {
   if (!key) return "Not set";
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-};
-
-const weightLabel = (w?: number): string => {
-  if (!w) return "";
-  if (w <= 2) return "Low";
-  if (w <= 4) return "Medium";
-  if (w <= 8) return "High";
-  return "Critical";
 };
 
 const workloadBadgeColor = (level: string) => {
@@ -158,7 +155,8 @@ export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) 
           workspaceId,
           status: TaskStatus.BACKLOG,
           dueDate: planDueKey(story.dueDate),
-          weight: story.priority,
+          weight: story.estimate,
+          ...(story.priority ? { priority: story.priority } : {}),
           requestId: requestIdFor(proposalId, 0),
           assigneeId:
             story.suggestedAssigneeId ||
@@ -205,7 +203,7 @@ export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) 
           workspaceId,
           status: TaskStatus.BACKLOG,
           dueDate: planDueKey(subtask.dueDate),
-          weight: subtask.priority,
+          weight: subtask.estimate,
           requestId: requestIdFor(proposalId, index + 1),
           assigneeId:
             subtask.suggestedAssigneeId ||
@@ -263,11 +261,10 @@ export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-sm">{story.title}</span>
-            {story.priority && (
-              <Badge variant="outline" className="text-[10px]">
-                Weight: {story.priority} ({weightLabel(story.priority)})
-              </Badge>
-            )}
+            <span className="flex shrink-0 items-center gap-1">
+              <TaskPriorityBadge priority={story.priority} />
+              <TaskEstimateBadge weight={story.estimate} showEmpty={false} />
+            </span>
           </div>
           <p className="text-muted-foreground leading-relaxed">
             {story.description}
@@ -339,14 +336,7 @@ export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) 
                           Due: {dueLabel(subtask.dueDate)}
                         </span>
                       )}
-                      {subtask.priority && (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] shrink-0"
-                        >
-                          W:{subtask.priority}
-                        </Badge>
-                      )}
+                      <TaskEstimateBadge weight={subtask.estimate} showEmpty={false} className="text-[10px]" />
                     </div>
                   </div>
 

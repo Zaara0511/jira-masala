@@ -9,7 +9,7 @@ import { DottedSeparator } from "@/components/dotted-separator";
 
 import { TaskDate } from "./task-date";
 import { OverviewProperty } from "./overview-property";
-import { TaskWeightBadge } from "./task-weight-badge";
+import { TaskEstimateBadge, TaskPriorityBadge } from "./story-badges";
 
 import { PopulatedTask, Task } from "../types";
 import { useEditTaskModal } from "../hooks/use-edit-task-modal";
@@ -44,15 +44,18 @@ export const TaskOverview = ({
             <p className="text-sm font-medium">{task.assignee?.name ?? "Unassigned"}</p>
           </OverviewProperty>
           <OverviewProperty label="Due Date">
-            <TaskDate value={task.dueDate} className="text-sm font-medium" />
+            <TaskDate value={task.dueDate} status={task.status} className="text-sm font-medium" />
           </OverviewProperty>
           <OverviewProperty label="Status">
             <Badge variant={task.status}>
               {snakeCaseToTitleCase(task.status)}
             </Badge>
           </OverviewProperty>
-          <OverviewProperty label="Weight">
-            <TaskWeightBadge weight={task.weight} />
+          <OverviewProperty label="Priority">
+            <TaskPriorityBadge priority={task.priority} showNone />
+          </OverviewProperty>
+          <OverviewProperty label="Estimate">
+            <TaskEstimateBadge weight={task.weight} />
           </OverviewProperty>
         </div>
       </div>

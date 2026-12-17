@@ -90,7 +90,8 @@ describe("BUG-06: the AI proposal preserves due date, status, assignee, project 
       dueDate: "2026-12-25",
       status: "TODO",
       assigneeId: a.member.$id,
-      priority: 2,
+      // The user's "weight 2" is the estimate; priority is a separate field.
+      estimate: 2,
     });
   });
 

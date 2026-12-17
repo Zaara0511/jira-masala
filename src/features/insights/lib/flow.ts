@@ -13,7 +13,9 @@ export interface InsightTask {
   assigneeId: string;
   projectId: string;
   dueDate?: string | null;
+  /** Estimate in points. */
   weight?: number | null;
+  priority?: string | null;
   createdAt: string;
   updatedAt: string;
 }
