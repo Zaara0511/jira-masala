@@ -23,9 +23,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface CommentsSectionProps {
   projectId?: string;
+  /** Project viewers read comments but cannot write them. */
+  readOnly?: boolean;
 }
 
-export const CommentsSection = ({}: CommentsSectionProps) => {
+export const CommentsSection = ({ readOnly = false }: CommentsSectionProps) => {
   const workspaceId = useWorkspaceId();
   const taskId = useTaskId();
 
@@ -154,6 +156,9 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
       </div>
       <CardContent className="p-7 space-y-6">
         <ConfirmDeleteDialog />
+        {readOnly ? (
+          <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">You can read the discussion. Your role in this project does not include commenting.</p>
+        ) : (
         <form onSubmit={handleSubmit} className="flex gap-x-4 items-start relative">
           <div className="flex-1 space-y-2 relative">
             <Textarea
@@ -194,6 +199,7 @@ export const CommentsSection = ({}: CommentsSectionProps) => {
             </div>
           </div>
         </form>
+        )}
 
         <div className="space-y-4 mt-6">
           {comments?.documents?.length === 0 ? (

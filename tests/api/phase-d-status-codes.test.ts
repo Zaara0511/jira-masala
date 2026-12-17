@@ -84,7 +84,8 @@ describe("BUG-21: role and membership failures return 403, not 401", () => {
 
     // The server explains why.
     const res = await call(`/api/workspaces/${a.workspace.$id}`, { method: "DELETE", session: s });
-    expect(res.body.error).toBe("Only workspace admins can delete the workspace");
+    // RBAC (Phase 2): deleting a workspace is owner-only.
+    expect(res.body.error).toBe("Only the workspace owner can delete the workspace");
 
     // A member can still leave.
     expect((await call(`/api/members/${carolMember.$id}`, { method: "DELETE", session: s })).status).toBe(200);
@@ -120,7 +121,11 @@ describe("BUG-21: role and membership failures return 403, not 401", () => {
     const { alice, a } = seedTwoWorkspaces();
     const res = await call(`/api/members/me?workspaceId=${a.workspace.$id}`, { session: alice.session });
     expect(res.status).toBe(200);
-    expect(res.body.data.role).toBe("ADMIN");
+    // RBAC (Phase 2): the creator, still stored as ADMIN, is the workspace
+    // owner until an OWNER is stored explicitly. Same powers as before, plus
+    // managing owners; the permission list is what the UI uses.
+    expect(res.body.data.role).toBe("OWNER");
+    expect(res.body.data.permissions).toEqual(expect.arrayContaining(["workspace.delete", "workspace.members.changeRole"]));
   });
 
   it("never removes or downgrades the last admin", async () => {

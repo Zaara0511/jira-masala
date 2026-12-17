@@ -7,7 +7,8 @@ import { getAITools } from "./tools";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { PROJECTS_ID, TASKS_ID } from "@/config";
 import { todayKey } from "@/lib/dates";
-import { requireMember } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
 import { getDocumentOrNull } from "@/lib/server/documents";
 import { badRequest } from "@/lib/server/errors";
 import { getRequestTimeZone } from "@/lib/server/timezone";
@@ -30,6 +31,25 @@ const hasText = (message: unknown) => {
   const parts = (message as { parts?: Array<{ type?: string; text?: string }> })?.parts;
   return Array.isArray(parts) && parts.some((p) => p.type === "text" && !!p.text?.trim());
 };
+
+/**
+ * History arrives from the browser and cannot be trusted as data: it may
+ * hold tool results fetched under permissions the user has since lost, or
+ * be fabricated. Earlier tool calls and results are dropped, so the model
+ * only sees text and must re-fetch through tools, which re-check access now.
+ */
+export function sanitizeHistory(messages: unknown[]): unknown[] {
+  return messages
+    .map((m) => {
+      const msg = m as { parts?: Array<{ type?: string }> };
+      if (!Array.isArray(msg.parts)) return m;
+      return { ...msg, parts: msg.parts.filter((p) => p.type === "text") };
+    })
+    .filter((m) => {
+      const parts = (m as { parts?: unknown[] }).parts;
+      return !Array.isArray(parts) || parts.length > 0;
+    });
+}
 
 const app = new Hono()
   .post(
@@ -59,26 +79,30 @@ const app = new Hono()
         throw badRequest("Message must not be empty");
       }
 
-      // POT-08: check membership before spending tokens on a model call.
-      await requireMember(databases, workspaceId, user.$id);
+      // POT-08 / RBAC: check permission before spending tokens on a model
+      // call. Viewers are read-only and do not get the assistant.
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.USE_AI, "Your role does not include the AI assistant");
+      const hidden = await hiddenProjectIds(databases, access);
 
-      // Only pass context IDs that really belong to this workspace.
+      // Only pass context IDs that belong to this workspace AND that the
+      // caller can see (a private project or its stories are dropped).
       let projectId: string | undefined;
       if (body.projectId) {
         const project = await getDocumentOrNull<Project>(databases, PROJECTS_ID, body.projectId);
-        projectId = project?.workspaceId === workspaceId ? project.$id : undefined;
+        projectId = project?.workspaceId === workspaceId && !hidden.has(project.$id) ? project.$id : undefined;
       }
       let taskId: string | undefined;
       if (body.taskId) {
         const task = await getDocumentOrNull<Task>(databases, TASKS_ID, body.taskId);
-        taskId = task?.workspaceId === workspaceId ? task.$id : undefined;
+        taskId = task?.workspaceId === workspaceId && !hidden.has(task.projectId) ? task.$id : undefined;
       }
 
       const timeZone = getRequestTimeZone(c, body.timeZone);
       const today = todayKey(timeZone);
 
       const provider = getAIProvider();
-      const tools = getAITools(databases, user, timeZone);
+      const tools = getAITools(databases, user, timeZone, { workspaceId });
 
       const systemPrompt = `You are the Jira-Masala Assistant. You are a helpful, production-quality project management AI.
 You have access to the user's workspace via tools.
@@ -208,7 +232,7 @@ For simple single-task proposals without decomposition or assignment, you may st
 IMPORTANT: NEVER show internal database IDs in responses. Use human-readable names only.`;
 
       const modelMessages = await convertToModelMessages(
-        messages.slice(-MAX_HISTORY_MESSAGES),
+        sanitizeHistory(messages.slice(-MAX_HISTORY_MESSAGES)) as Parameters<typeof convertToModelMessages>[0],
         { tools },
       );
 

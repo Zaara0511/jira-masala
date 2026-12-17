@@ -29,4 +29,9 @@ export const updateProjectSchema = z.object({
     .max(MAX_PROJECT_NAME, `Must be ${MAX_PROJECT_NAME} characters or fewer`)
     .optional(),
   image: imageField,
+  /** "true"/"false" from the form: restrict the project to people with a project role. */
+  isPrivate: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .transform((v) => v === true || v === "true")
+    .optional(),
 });

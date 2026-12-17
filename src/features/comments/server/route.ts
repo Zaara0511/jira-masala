@@ -9,9 +9,12 @@ import {
   COMMENTS_ID,
   TASKS_ID,
   MEMBERS_ID,
+  PROJECTS_ID,
 } from "@/config";
+import type { Project } from "@/features/projects/types";
 import { createAdminClient } from "@/lib/appwrite";
-import { requireMember } from "@/lib/server/access";
+import { loadAccess, loadTaskAccess, requireProjectPermission } from "@/lib/server/authz";
+import { ProjectPermission } from "@/lib/rbac";
 import { getDocumentOrNull, getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 import { badRequest, forbidden, notFound } from "@/lib/server/errors";
 
@@ -49,12 +52,11 @@ const app = new Hono()
       const user = c.get("user");
       const { taskId } = c.req.valid("query");
 
-      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
-      if (!task) throw notFound("Story not found");
-
       // The membership result used to be ignored, so any signed-in user
-      // could read any story's comments.
-      await requireMember(databases, task.workspaceId, user.$id);
+      // could read any story's comments. Now: the story's project must be
+      // visible to the caller (private projects 404).
+      const { project, access } = await loadTaskAccess(databases, taskId, user.$id);
+      requireProjectPermission(access, project, ProjectPermission.VIEW_STORIES);
 
       const comments = await databases.listDocuments<Comment>(
         DATABASE_ID,
@@ -94,10 +96,8 @@ const app = new Hono()
         parentCommentId,
       } = c.req.valid("json");
 
-      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
-      if (!task) throw notFound("Story not found");
-
-      await requireMember(databases, task.workspaceId, user.$id);
+      const { task, project, access } = await loadTaskAccess(databases, taskId, user.$id);
+      requireProjectPermission(access, project, ProjectPermission.COMMENT, "Viewers cannot comment in this project");
 
       // If this is a reply, the parent must belong to the same task.
       let parentComment: Comment | null = null;
@@ -264,9 +264,9 @@ const app = new Hono()
       const existingComment = await getDocumentOrNull<Comment>(databases, COMMENTS_ID, commentId);
       if (!existingComment) throw notFound("Comment not found");
 
-      await requireMember(databases, existingComment.workspaceId, user.$id);
+      await loadAccess(databases, existingComment.workspaceId, user.$id);
 
-      // Only the author can edit.
+      // Only the author can edit (moderators may delete, not rewrite).
       if (existingComment.authorId !== user.$id) {
         throw forbidden("You can only edit your own comments");
       }
@@ -316,11 +316,17 @@ const app = new Hono()
       const existingComment = await getDocumentOrNull<Comment>(databases, COMMENTS_ID, commentId);
       if (!existingComment) throw notFound("Comment not found");
 
-      await requireMember(databases, existingComment.workspaceId, user.$id);
+      const access = await loadAccess(databases, existingComment.workspaceId, user.$id);
 
-      // Only the author can delete.
+      // The author can delete their comment; project admins can moderate
+      // (delete) anyone's comments in their project.
       if (existingComment.authorId !== user.$id) {
-        throw forbidden("You can only delete your own comments");
+        const commentProject =
+          (await getDocumentOrNull<Project>(databases, PROJECTS_ID, existingComment.projectId ?? "")) ??
+          { $id: existingComment.projectId ?? "", isPrivate: false };
+        if (!access.canInProject(commentProject, ProjectPermission.MODERATE_COMMENTS)) {
+          throw forbidden("You can only delete your own comments");
+        }
       }
 
       // POT-09: a comment left behind by a deleted story can still be removed.

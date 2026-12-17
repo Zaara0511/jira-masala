@@ -1,5 +1,7 @@
 "use client";
 
+import { useCurrentMember } from "@/features/members/api/use-current-member";
+import { WorkspacePermission } from "@/lib/rbac";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { RiAddCircleFill } from "react-icons/ri";
@@ -15,6 +17,8 @@ export const Projects = () => {
   const pathname = usePathname();
   const { open } = useCreateProjectModal();
   const workspaceId = useWorkspaceId();
+  const { can } = useCurrentMember({ workspaceId });
+  const canCreate = can(WorkspacePermission.CREATE_PROJECT);
   const { data } = useGetProjects({
     workspaceId,
   });
@@ -23,9 +27,9 @@ export const Projects = () => {
     <div className="flex flex-col gap-y-2">
       <div className="flex items-center justify-between">
         <p className="text-xs uppercase text-muted-foreground">Projects</p>
-        <button type="button" onClick={open} aria-label="Create project" className="rounded-full text-muted-foreground transition hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {canCreate && <button type="button" onClick={open} aria-label="Create project" className="rounded-full text-muted-foreground transition hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <RiAddCircleFill className="size-5" aria-hidden />
-        </button>
+        </button>}
       </div>
       {data?.documents.map((project) => {
         const href = `/workspaces/${workspaceId}/projects/${project.$id}`;

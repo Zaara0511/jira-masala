@@ -10,9 +10,10 @@ import { useUpdateTask } from "../api/use-update-task";
 
 interface TaskDescriptionProps {
   task: Task;
+  readOnly?: boolean;
 };
 
-export const TaskDescription = ({ task }: TaskDescriptionProps) => {
+export const TaskDescription = ({ task, readOnly = false }: TaskDescriptionProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [value, setValue] = useState(task.description);
 
@@ -33,6 +34,7 @@ export const TaskDescription = ({ task }: TaskDescriptionProps) => {
     <div className="p-4 border rounded-lg">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Description</h2>
+        {!readOnly && (
         <Button
           onClick={() => {
             // Cancel discards the draft instead of keeping it for next time.
@@ -50,6 +52,7 @@ export const TaskDescription = ({ task }: TaskDescriptionProps) => {
           )}
           {isEditing ? "Cancel" : "Edit"}
         </Button>
+        )}
       </div>
       <DottedSeparator className="my-4" />
       {isEditing ? (

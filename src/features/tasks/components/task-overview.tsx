@@ -16,10 +16,13 @@ import { useEditTaskModal } from "../hooks/use-edit-task-modal";
 
 interface TaskOverviewProps {
   task: Task;
+  /** Hide the Edit button (project viewers). */
+  readOnly?: boolean;
 };
 
 export const TaskOverview = ({
-  task: rawTask
+  task: rawTask,
+  readOnly = false,
 }: TaskOverviewProps) => {
   const task = rawTask as PopulatedTask;
   const { open } = useEditTaskModal();
@@ -29,10 +32,12 @@ export const TaskOverview = ({
       <div className="bg-muted rounded-lg p-4">
         <div className="flex items-center justify-between">
           <p className="text-lg font-semibold">Overview</p>
+          {!readOnly && (
           <Button onClick={() => open(task.$id)} size="sm" variant="secondary">
             <PencilIcon className="size-4 mr-2" />
             Edit
           </Button>
+          )}
         </div>
         <DottedSeparator className="my-4" />
         <div className="flex flex-col gap-y-4">

@@ -5,7 +5,7 @@ import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { DATABASE_ID, TASKS_ID, PROJECTS_ID, COMMENTS_ID } from "@/config";
-import { requireMember } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess } from "@/lib/server/authz";
 import { Task } from "@/features/tasks/types";
 import { Project } from "@/features/projects/types";
 import { Comment } from "@/features/comments/types";
@@ -24,7 +24,9 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId, query } = c.req.valid("query");
 
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      // Results from private projects the caller cannot see are dropped.
+      const hidden = await hiddenProjectIds(databases, access);
 
       const results: SearchResult[] = [];
 
@@ -39,7 +41,7 @@ const app = new Hono()
             Query.limit(5)
           ]
         );
-        tasks.documents.forEach(t => {
+        tasks.documents.filter((t) => !hidden.has(t.projectId)).forEach(t => {
           results.push({ type: "task", id: t.$id, title: t.name, projectId: t.projectId });
         });
 
@@ -53,7 +55,7 @@ const app = new Hono()
             Query.limit(5)
           ]
         );
-        projects.documents.forEach(p => {
+        projects.documents.filter((p) => !hidden.has(p.$id)).forEach(p => {
           results.push({ type: "project", id: p.$id, title: p.name });
         });
 
@@ -68,7 +70,7 @@ const app = new Hono()
               Query.limit(5)
             ]
           );
-          comments.documents.forEach(com => {
+          comments.documents.filter((com) => !com.projectId || !hidden.has(com.projectId)).forEach(com => {
             results.push({ type: "comment", id: com.$id, title: com.content, taskId: com.taskId });
           });
         }

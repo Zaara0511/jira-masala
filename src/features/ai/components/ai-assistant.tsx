@@ -10,6 +10,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
+import { WorkspacePermission } from "@/lib/rbac";
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { useTaskId } from "@/features/tasks/hooks/use-task-id";
 import { useGetWorkspace } from "@/features/workspaces/api/use-get-workspace";
@@ -128,7 +130,15 @@ const isProposalPart = (part: AnyPart) =>
 const isPending = (part: AnyPart) =>
   part.state === "input-streaming" || part.state === "input-available";
 
+/** The assistant is available to roles with workspace.ai.use (not viewers). */
 export const AIAssistant = () => {
+  const workspaceId = useWorkspaceId();
+  const { can, isLoading } = useCurrentMember({ workspaceId });
+  if (isLoading || !can(WorkspacePermission.USE_AI)) return null;
+  return <AIAssistantPanel />;
+};
+
+const AIAssistantPanel = () => {
   const workspaceId = useWorkspaceId();
   const projectId = useProjectId();
   const taskId = useTaskId();
@@ -153,7 +163,9 @@ export const AIAssistant = () => {
     [],
   );
 
-  const { messages, sendMessage, status, error, stop, regenerate, clearError } = useChat({ transport });
+  // One conversation per workspace: switching workspaces never carries the
+  // previous workspace's messages into the new one.
+  const { messages, sendMessage, status, error, stop, regenerate, clearError } = useChat({ id: `assistant-${workspaceId}`, transport });
 
   const isLoading = status === "submitted" || status === "streaming";
 

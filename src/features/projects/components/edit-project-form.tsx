@@ -30,17 +30,22 @@ import {
 
 import { Project } from "../types";
 import { updateProjectSchema } from "../schemas";
+
+/** The settings form edits name and icon; privacy is managed on the project members panel. */
+const projectFormSchema = updateProjectSchema.omit({ isPrivate: true });
 import { useUpdateProject } from "../api/use-update-project";
 import { useDeleteProject } from "../api/use-delete-project";
 
 interface EditProjectFormProps {
   /** Only workspace admins may delete a project (enforced by the API). */
   canDelete?: boolean;
+  /** Project admins edit settings (project.settings.edit); others see them read-only. */
+  canEdit?: boolean;
   onCancel?: () => void;
   initialValues: Project;
 };
 
-export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: EditProjectFormProps) => {
+export const EditProjectForm = ({ onCancel, initialValues, canDelete = false, canEdit = true }: EditProjectFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateProject();
   const {
@@ -56,8 +61,8 @@ export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: 
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const form = useForm<z.infer<typeof updateProjectSchema>>({
-    resolver: zodResolver(updateProjectSchema),
+  const form = useForm<z.infer<typeof projectFormSchema>>({
+    resolver: zodResolver(projectFormSchema),
     defaultValues: {
       ...initialValues,
       image: initialValues.imageUrl ?? "",
@@ -78,7 +83,7 @@ export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: 
     });
   };
 
-  const onSubmit = (values: z.infer<typeof updateProjectSchema>) => {
+  const onSubmit = (values: z.infer<typeof projectFormSchema>) => {
     const finalValues = {
       ...values,
       image: imageFieldForSubmit(values.image, initialValues.imageUrl),
@@ -121,8 +126,11 @@ export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: 
         </div>
         <CardContent className="p-7">
           <Form {...form}>
+            {!canEdit && (
+              <p className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">Only project admins can change these settings.</p>
+            )}
             <form onSubmit={form.handleSubmit(onSubmit)}>
-              <div className="flex flex-col gap-y-4">
+              <fieldset disabled={!canEdit} className="flex flex-col gap-y-4">
                 <FormField
                   control={form.control}
                   name="name"
@@ -217,9 +225,9 @@ export const EditProjectForm = ({ onCancel, initialValues, canDelete = false }: 
                     </div>
                   )}
                 />
-              </div>
-              <DottedSeparator className="py-7" />
-              <div className="flex items-center justify-between">
+              </fieldset>
+              <DottedSeparator className={cn("py-7", !canEdit && "hidden")} />
+              <div className={cn("flex items-center justify-between", !canEdit && "hidden")}>
                 <Button
                   type="button"
                   size="lg"

@@ -15,6 +15,7 @@ import {
 } from "@/config";
 
 import { deleteAllDocuments, listAllDocuments } from "./documents";
+import { deleteProjectMemberships } from "./authz";
 import {
   deleteDependenciesOfProject,
   deleteDependenciesOfTask,
@@ -74,6 +75,7 @@ export async function deleteProjectCascade(
 ) {
   const projectId = project.$id;
   await deleteDependenciesOfProject(databases, projectId);
+  await deleteProjectMemberships(databases, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, COMMENTS_ID, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
@@ -108,6 +110,7 @@ export async function deleteWorkspaceCascade(
   );
 
   await deleteDependenciesOfWorkspace(databases, workspaceId);
+  await deleteProjectMemberships(databases, byWorkspace);
   await deleteAllDocuments(databases, COMMENTS_ID, byWorkspace);
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, byWorkspace);
   await deleteAllDocuments(databases, TASKS_ID, byWorkspace);

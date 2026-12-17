@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { useDeleteTask } from "../api/use-delete-task";
+import { useProjectAccess } from "@/features/projects/api/use-project-access";
+import { ProjectPermission } from "@/lib/rbac";
 import { useEditTaskModal } from "../hooks/use-edit-task-modal";
 
 interface TaskActionsProps {
@@ -25,6 +27,10 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
   const router = useRouter();
 
   const { open } = useEditTaskModal();
+  // Show only what the server will accept (it checks again on every request).
+  const access = useProjectAccess(projectId);
+  const canEdit = access.can(ProjectPermission.EDIT_STORIES) || access.can(ProjectPermission.CHANGE_STATUS);
+  const canDelete = access.can(ProjectPermission.DELETE_STORIES);
   
   const [ConfirmDialog, confirm] = useConfirm(
     "Delete story",
@@ -70,6 +76,7 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
             <ExternalLinkIcon className="size-4 mr-2 stroke-2" />
             Open Project
           </DropdownMenuItem>
+          {canEdit && (
           <DropdownMenuItem
             onClick={() => open(id)}
             className="font-medium p-[10px]"
@@ -77,6 +84,8 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
             <PencilIcon className="size-4 mr-2 stroke-2" />
             Edit Story
           </DropdownMenuItem>
+          )}
+          {canDelete && (
           <DropdownMenuItem
             onClick={onDelete}
             disabled={isPending}
@@ -85,6 +94,7 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
             <TrashIcon className="size-4 mr-2 stroke-2" />
             Delete Story
           </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

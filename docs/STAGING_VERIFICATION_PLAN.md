@@ -224,8 +224,9 @@ These attributes are derived from the code. Sizes must be at least the new limit
 | Collection | Attributes (type, required?) | Indexes needed |
 |---|---|---|
 | `workspaces` | name string(≥64) R, userId string R, imageUrl string(≥512) / url, inviteCode string(≥10) R | — |
-| `members` | workspaceId R, userId R, role enum(ADMIN, MEMBER) R, designation string(≥100) | key(workspaceId), key(userId), key(workspaceId, userId) |
-| `projects` | name string(≥64) R, imageUrl string(≥512), workspaceId R | key(workspaceId), **fulltext(name)** |
+| `members` | workspaceId R, userId R, role enum(ADMIN, MEMBER, **OWNER, VIEWER** — Phase 2: extend the enum) R, designation string(≥100) | key(workspaceId), key(userId), key(workspaceId, userId), **key(workspaceId, role)** (Phase 2: owner lookup) |
+| `projectMembers` (**Phase 2, new**) | workspaceId R, projectId R, memberId R, userId R (string 36), role enum(ADMIN, MEMBER, VIEWER) R | key(workspaceId), key(projectId), key(memberId), key(workspaceId, memberId). See `docs/RBAC_ARCHITECTURE.md` |
+| `projects` | name string(≥64) R, imageUrl string(≥512), workspaceId R, **isPrivate boolean, default false (Phase 2)** | key(workspaceId), **fulltext(name)** |
 | `tasks` | name string(≥200) R, status enum(BACKLOG, TODO, IN_PROGRESS, IN_REVIEW, DONE) R, workspaceId R, projectId R, assigneeId R, position integer R, dueDate datetime R, description string(≥5000), weight integer 1–13 (**estimate in points**), **priority enum(URGENT, HIGH, MEDIUM, LOW) optional (Phase 1; "no priority" is stored as empty)** | key(workspaceId), key(projectId), key(assigneeId), key(status), key(position), **fulltext(name)**, **key(weight), key(priority), key(dueDate), key(name)** (Phase 1: server-side filters and sorting) |
 | `dependencies` (**Phase 1, new**) | workspaceId R, blockerId R, blockedId R, blockerProjectId R, blockedProjectId R, createdBy R (all string 36) | key(workspaceId), key(blockerId), key(blockedId), key(blockerProjectId), key(blockedProjectId). See `docs/STORY_DEPENDENCY_ENGINE.md` |
 | `comments` | workspaceId R, projectId, taskId R, authorId R, authorName R, content string(≥5000) R, parentCommentId, isEdited boolean R | key(taskId), key(workspaceId), **fulltext(content)** |

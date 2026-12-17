@@ -35,6 +35,7 @@ import { TaskStatus } from "../types";
 import { useGetTasks } from "../api/use-get-tasks";
 import { useTaskFilters } from "../hooks/use-task-filters";
 import { useCreateTaskModal } from "../hooks/use-create-task-modal";
+import { useCanCreateStories } from "../hooks/use-can-create-stories";
 import { useBulkUpdateTasks } from "../api/use-bulk-update-tasks";
 
 const VIEW_STORAGE_KEY = "jm-task-view";
@@ -76,6 +77,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
   const workspaceId = useWorkspaceId();
   const paramProjectId = useProjectId();
   const { open } = useCreateTaskModal();
+  const canCreate = useCanCreateStories(paramProjectId || null);
 
   const { mutate: bulkUpdate } = useBulkUpdateTasks();
 
@@ -175,6 +177,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
               Calendar
             </TabsTrigger>
           </TabsList>
+          {canCreate && (
           <Button
             onClick={open}
             size="sm"
@@ -183,6 +186,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
             <PlusIcon className="size-4 mr-2" />
             New
           </Button>
+          )}
         </div>
         <DottedSeparator className="my-4" />
           <DataFilters hideProjectFilter={hideProjectFilter} />

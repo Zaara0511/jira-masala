@@ -10,7 +10,9 @@ import type { Project } from "@/features/projects/types";
 import type { Task } from "@/features/tasks/types";
 import { createAdminClient } from "@/lib/appwrite";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { requireMember, requireProjectInWorkspace } from "@/lib/server/access";
+import { requireProjectInWorkspace } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess, loadTaskAccess, requireProjectPermission } from "@/lib/server/authz";
+import { ProjectPermission } from "@/lib/rbac";
 import { Query, type Databases } from "node-appwrite";
 import { getDocumentOrNull, getDocumentsByIds, getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 import { ApiError, badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
@@ -78,16 +80,25 @@ const app = new Hono()
     const user = c.get("user");
     const { taskId } = c.req.valid("query");
 
-    const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
-    if (!task) throw notFound("Story not found");
-    await requireMember(databases, task.workspaceId, user.$id);
+    const { task, project, access } = await loadTaskAccess(databases, taskId, user.$id);
+    requireProjectPermission(access, project, ProjectPermission.VIEW_STORIES);
+    const hidden = await hiddenProjectIds(databases, access);
 
     const edges = await listDependenciesForTasks(databases, task.workspaceId, [task.$id]);
-    const [blockedBy, blocks] = await Promise.all([
+    const [allBlockedBy, allBlocks] = await Promise.all([
       relatedStories(databases, edges.filter((e) => e.blockedId === task.$id), (e) => e.blockerId),
       relatedStories(databases, edges.filter((e) => e.blockerId === task.$id), (e) => e.blockedId),
     ]);
-    const data: StoryDependencies = { blockedBy, blocks, isBlocked: blockedBy.some((s) => !s.done) };
+    // Stories in private projects the caller cannot see are not listed, but
+    // an unfinished hidden blocker still makes this story blocked (counted).
+    const visible = (s: RelatedStory) => !hidden.has(s.projectId);
+    const hiddenOpenBlockers = allBlockedBy.filter((s) => !visible(s) && !s.done).length;
+    const data: StoryDependencies & { hiddenOpenBlockers: number } = {
+      blockedBy: allBlockedBy.filter(visible),
+      blocks: allBlocks.filter(visible),
+      isBlocked: allBlockedBy.some((s) => !s.done),
+      hiddenOpenBlockers,
+    };
     return c.json({ data });
   })
   .get(
@@ -99,10 +110,16 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId, projectId } = c.req.valid("query");
 
-      await requireMember(databases, workspaceId, user.$id);
-      if (projectId) await requireProjectInWorkspace(databases, projectId, workspaceId);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      const hidden = await hiddenProjectIds(databases, access);
+      if (projectId) {
+        await requireProjectInWorkspace(databases, projectId, workspaceId);
+        if (hidden.has(projectId)) throw notFound("Project not found");
+      }
 
-      const all = await listWorkspaceDependencies(databases, workspaceId);
+      const all = (await listWorkspaceDependencies(databases, workspaceId)).filter(
+        (e) => !hidden.has(e.blockerProjectId) && !hidden.has(e.blockedProjectId),
+      );
       const edges = projectId ? all.filter((e) => e.blockerProjectId === projectId || e.blockedProjectId === projectId) : all;
       const tasks = await getDocumentsByIds<Task>(databases, TASKS_ID, edges.flatMap((e) => [e.blockerId, e.blockedId]));
       const taskById = new Map(tasks.filter((t) => t.workspaceId === workspaceId).map((t) => [t.$id, t]));
@@ -164,12 +181,14 @@ const app = new Hono()
 
       if (blockerId === blockedId) throw badRequest("A story cannot depend on itself");
 
-      const blocked = await getDocumentOrNull<Task>(databases, TASKS_ID, blockedId);
-      if (!blocked) throw notFound("Story not found");
-      await requireMember(databases, blocked.workspaceId, user.$id);
+      const { task: blocked, project: blockedProject, access } = await loadTaskAccess(databases, blockedId, user.$id);
+      requireProjectPermission(access, blockedProject, ProjectPermission.MANAGE_DEPENDENCIES, "You cannot manage dependencies in this project");
 
       const blocker = await getDocumentOrNull<Task>(databases, TASKS_ID, blockerId);
-      if (!blocker || blocker.workspaceId !== blocked.workspaceId) {
+      const hidden = await hiddenProjectIds(databases, access);
+      // A blocker in another workspace, or in a private project the caller
+      // cannot see, gets the same answer: nothing about it is revealed.
+      if (!blocker || blocker.workspaceId !== blocked.workspaceId || hidden.has(blocker.projectId)) {
         throw badRequest("The blocking story is not in this workspace");
       }
 
@@ -250,7 +269,10 @@ const app = new Hono()
       throw error;
     }
     if (!edge) throw notFound("Dependency not found");
-    await requireMember(databases, edge.workspaceId, user.$id);
+    const access = await loadAccess(databases, edge.workspaceId, user.$id);
+    const edgeProject =
+      (await getDocumentOrNull<Project>(databases, PROJECTS_ID, edge.blockedProjectId)) ?? { $id: edge.blockedProjectId, isPrivate: false };
+    requireProjectPermission(access, edgeProject, ProjectPermission.MANAGE_DEPENDENCIES, "You cannot manage dependencies in this project");
 
     await databases.deleteDocument(DATABASE_ID, DEPENDENCIES_ID, edge.$id);
 

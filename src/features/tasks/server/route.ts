@@ -13,7 +13,6 @@ import { Project } from "@/features/projects/types";
 import { createAdminClient } from "@/lib/appwrite";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import {
-  requireMember,
   requireMemberInWorkspace,
   requireProjectInWorkspace,
   requireWorkspace,
@@ -27,6 +26,15 @@ import {
 import { badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
 import { toDateKey } from "@/lib/dates";
 import { deleteTaskCascade } from "@/lib/server/cascade";
+import {
+  hiddenProjectIds,
+  loadAccess,
+  loadTaskAccess,
+  memberProjectRole,
+  requireProjectPermission,
+  type AccessContext,
+} from "@/lib/server/authz";
+import { ProjectPermission } from "@/lib/rbac";
 import { dependencySummaries, updateDependencyProjects } from "@/features/dependencies/server/service";
 import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
@@ -34,11 +42,13 @@ import { Task, TaskPriority, TaskStatus } from "../types";
 import { createTaskSchema, updateTaskSchema } from "../schemas";
 
 /** Load a task and check that the current user may access it (404 / 403). */
-async function loadTaskForUser(databases: Databases, taskId: string, userId: string) {
-  const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
-  if (!task) throw notFound("Story not found");
-  const member = await requireMember(databases, task.workspaceId, userId);
-  return { task, member };
+/** The project must exist in the workspace and the assignee must be able to see it. */
+async function requireAssignableMember(databases: Databases, access: AccessContext, project: Pick<Project, "$id" | "isPrivate">, assigneeId: string) {
+  const assignee = await requireMemberInWorkspace(databases, assigneeId, access.workspaceId);
+  if (!(await memberProjectRole(databases, access, project, assignee))) {
+    throw badRequest("The assignee does not have access to this project");
+  }
+  return assignee;
 }
 
 /**
@@ -222,10 +232,12 @@ const app = new Hono()
       const databases = c.get("databases");
       const { taskId } = c.req.param();
 
-      const { task } = await loadTaskForUser(databases, taskId, user.$id);
+      const { task, project, access } = await loadTaskAccess(databases, taskId, user.$id);
+      // RBAC (Phase 2): deleting a story needs the story.delete permission,
+      // which project admins (and workspace owners/admins) have. This
+      // replaces the earlier "any member may delete" (POT-11).
+      requireProjectPermission(access, project, ProjectPermission.DELETE_STORIES, "Only project admins can delete stories");
 
-      // POT-11: any workspace member may delete a story (unchanged behaviour,
-      // documented in docs/QA_AUDIT_REPORT.md as a product decision).
       // POT-09: the story's comments and notifications are removed with it.
       await deleteTaskCascade(databases, task.$id);
 
@@ -256,9 +268,20 @@ const app = new Hono()
       const user = c.get("user");
       const params = c.req.valid("query");
 
-      await requireMember(databases, params.workspaceId, user.$id);
+      const access = await loadAccess(databases, params.workspaceId, user.$id);
 
       const filters = buildTaskFilters(params);
+      if (params.projectId) {
+        const project = await getDocumentOrNull<Project>(databases, PROJECTS_ID, params.projectId);
+        if (!project || project.workspaceId !== params.workspaceId || !access.projectRole(project)) {
+          throw notFound("Project not found");
+        }
+      } else {
+        // Workspace-wide lists never include private projects the caller cannot see.
+        for (const hidden of Array.from(await hiddenProjectIds(databases, access))) {
+          filters.push(Query.notEqual("projectId", hidden));
+        }
+      }
       const sortField = SORT_FIELDS[params.sort ?? "createdAt"];
       const ordering = [
         params.order === "asc" ? Query.orderAsc(sortField) : Query.orderDesc(sortField),
@@ -322,7 +345,7 @@ const app = new Hono()
         requestId,
       } = c.req.valid("json");
 
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
       await requireWorkspace(databases, workspaceId);
 
       // BUG-05: replaying the same request returns the story created the
@@ -335,8 +358,12 @@ const app = new Hono()
         }
       }
       // BUG-01: references must belong to the same workspace.
-      await requireProjectInWorkspace(databases, projectId, workspaceId);
-      const assigneeMember = await requireMemberInWorkspace(databases, assigneeId, workspaceId);
+      const targetProject = await requireProjectInWorkspace(databases, projectId, workspaceId);
+      requireProjectPermission(access, targetProject, ProjectPermission.CREATE_STORIES, "You cannot create stories in this project");
+      if (priority && priority !== TaskPriority.NONE) {
+        requireProjectPermission(access, targetProject, ProjectPermission.PLAN_STORIES);
+      }
+      const assigneeMember = await requireAssignableMember(databases, access, targetProject, assigneeId);
 
       const highestPositionTask = await databases.listDocuments(
         DATABASE_ID,
@@ -443,7 +470,18 @@ const app = new Hono()
       } = c.req.valid("json");
       const { taskId } = c.req.param();
 
-      const { task: existingTask } = await loadTaskForUser(databases, taskId, user.$id);
+      const { task: existingTask, project: currentProject, access } = await loadTaskAccess(databases, taskId, user.$id);
+
+      // Field-level permissions (src/lib/rbac.ts): each kind of change needs
+      // its own permission in the story's project.
+      const need = (permission: ProjectPermission, message: string) => requireProjectPermission(access, currentProject, permission, message);
+      if (name !== undefined || description !== undefined) need(ProjectPermission.EDIT_STORIES, "You cannot edit stories in this project");
+      if (status !== undefined) need(ProjectPermission.CHANGE_STATUS, "You cannot change story status in this project");
+      if (assigneeId !== undefined) need(ProjectPermission.ASSIGN_STORIES, "You cannot reassign stories in this project");
+      if (dueDate !== undefined || weight !== undefined || priority !== undefined) {
+        need(ProjectPermission.PLAN_STORIES, "You cannot change dates, priority or estimates in this project");
+      }
+      if (projectId !== undefined) need(ProjectPermission.EDIT_STORIES, "You cannot move stories out of this project");
 
       // POT-04: optimistic concurrency. Appwrite has no compare-and-set, so
       // this narrows (but cannot fully close) the lost-update window.
@@ -459,12 +497,14 @@ const app = new Hono()
       }
 
       // BUG-01: a PATCH must not introduce cross-workspace references either.
+      let destination: Pick<Project, "$id" | "isPrivate"> = currentProject;
       if (projectId !== undefined && projectId !== existingTask.projectId) {
-        await requireProjectInWorkspace(databases, projectId, existingTask.workspaceId);
+        destination = await requireProjectInWorkspace(databases, projectId, existingTask.workspaceId);
+        requireProjectPermission(access, destination, ProjectPermission.CREATE_STORIES, "You cannot move stories into that project");
       }
       let newAssignee: Member | null = null;
       if (assigneeId !== undefined && assigneeId !== existingTask.assigneeId) {
-        newAssignee = await requireMemberInWorkspace(databases, assigneeId, existingTask.workspaceId);
+        newAssignee = await requireAssignableMember(databases, access, destination, assigneeId);
       }
 
       const updatePayload: Record<string, unknown> = {};
@@ -553,7 +593,7 @@ const app = new Hono()
       const databases = c.get("databases");
       const { taskId } = c.req.param();
 
-      const { task } = await loadTaskForUser(databases, taskId, currentUser.$id);
+      const { task } = await loadTaskAccess(databases, taskId, currentUser.$id);
       const [populated] = await populateTasks(databases, [task]);
 
       return c.json({ data: populated });
@@ -591,7 +631,15 @@ const app = new Hono()
       }
 
       const workspaceId = workspaceIds.values().next().value as string;
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      const projects = await getDocumentsByIds<Project>(databases, PROJECTS_ID, tasksToUpdate.map((t) => t.projectId));
+      const projectById = new Map(projects.map((p) => [p.$id, p]));
+      for (const t of tasksToUpdate) {
+        const project = projectById.get(t.projectId) ?? { $id: t.projectId, isPrivate: false };
+        // Hidden stories are reported as not found, like everywhere else.
+        if (!access.projectRole(project)) throw notFound("One or more stories were not found");
+        requireProjectPermission(access, project, ProjectPermission.CHANGE_STATUS, "You cannot move stories in this project");
+      }
 
       const updatedTasks = await Promise.all(
         tasks.map(({ $id, status, position }) =>

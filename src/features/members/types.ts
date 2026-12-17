@@ -1,9 +1,10 @@
 import { Models } from "node-appwrite";
 
-export enum MemberRole {
-  ADMIN = "ADMIN",
-  MEMBER = "MEMBER"
-};
+import { WorkspaceRole } from "@/lib/rbac";
+
+/** Stored workspace role (same values as WorkspaceRole; see src/lib/rbac.ts). */
+export const MemberRole = WorkspaceRole;
+export type MemberRole = WorkspaceRole;
 
 export type Member = Models.Document & {
   workspaceId: string;

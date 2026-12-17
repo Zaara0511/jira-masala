@@ -1,6 +1,7 @@
 "use client";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
+import { useInviteCode } from "@/features/workspaces/hooks/use-invite-code";
 import { useGetWorkspaceInfo } from "@/features/workspaces/api/use-get-workspace-info";
 import { JoinWorkspaceForm } from "@/features/workspaces/components/join-workspace-form";
 
@@ -9,7 +10,8 @@ import { PageLoader } from "@/components/page-loader";
 
 export const WorkspaceIdJoinClient = () => {
   const workspaceId = useWorkspaceId();
-  const { data: initialValues, isLoading } = useGetWorkspaceInfo({ workspaceId });
+  const inviteCode = useInviteCode();
+  const { data: initialValues, isLoading } = useGetWorkspaceInfo({ workspaceId, inviteCode });
 
   if (isLoading) {
     return <PageLoader />

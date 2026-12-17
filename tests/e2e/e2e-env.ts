@@ -20,6 +20,7 @@ export const e2eEnv: Record<string, string> = {
   NEXT_PUBLIC_APPWRITE_NOTIFICATIONS_ID: "notifications",
   NEXT_PUBLIC_APPWRITE_COMMENTS_ID: "comments",
   NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID: "dependencies",
+  NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID: "projectMembers",
   NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID: "images",
   AI_PROVIDER: "mock",
   ALLOW_MOCK_AI: "1",

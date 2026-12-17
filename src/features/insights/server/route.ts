@@ -2,12 +2,12 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 
-import { TASKS_ID } from "@/config";
-import { TaskStatus, type Task } from "@/features/tasks/types";
+import { TaskStatus } from "@/features/tasks/types";
 import { dueDateField } from "@/features/tasks/schemas";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { requireMember, requireMemberInWorkspace, requireProjectInWorkspace } from "@/lib/server/access";
-import { getDocumentOrNull } from "@/lib/server/documents";
+import { requireMemberInWorkspace, requireProjectInWorkspace } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess, loadTaskAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
 import { notFound } from "@/lib/server/errors";
 import { getRequestTimeZone } from "@/lib/server/timezone";
 
@@ -35,10 +35,15 @@ const app = new Hono()
     const user = c.get("user");
     const { workspaceId, projectId } = c.req.valid("query");
 
-    await requireMember(databases, workspaceId, user.$id);
-    if (projectId) await requireProjectInWorkspace(databases, projectId, workspaceId);
+    const access = await loadAccess(databases, workspaceId, user.$id);
+    requireWorkspacePermission(access, WorkspacePermission.VIEW_INSIGHTS);
+    const hidden = await hiddenProjectIds(databases, access);
+    if (projectId) {
+      await requireProjectInWorkspace(databases, projectId, workspaceId);
+      if (hidden.has(projectId)) throw notFound("Project not found");
+    }
 
-    const context = await loadInsightContext(databases, workspaceId, { projectId });
+    const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
     const report = detectBottlenecks({
       tasks: context.tasks,
       statusChanges: context.statusChanges,
@@ -61,11 +66,17 @@ const app = new Hono()
 
       // Any member may prepare a handover: every story and comment in it is
       // already visible to workspace members.
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.GENERATE_HANDOVER, "Viewers cannot prepare handover briefs");
       await requireMemberInWorkspace(databases, memberId, workspaceId);
-      if (projectId) await requireProjectInWorkspace(databases, projectId, workspaceId);
+      const hidden = await hiddenProjectIds(databases, access);
+      if (projectId) {
+        await requireProjectInWorkspace(databases, projectId, workspaceId);
+        if (hidden.has(projectId)) throw notFound("Project not found");
+      }
 
-      const context = await loadInsightContext(databases, workspaceId, { projectId });
+      // Only what the caller may see goes into someone else's brief.
+      const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
       const theirTaskIds = context.tasks.filter((t) => t.assigneeId === memberId).map((t) => t.id);
       const comments = await loadCommentsForTasks(databases, workspaceId, theirTaskIds);
 
@@ -105,14 +116,13 @@ const app = new Hono()
       const user = c.get("user");
       const { taskId, changes } = c.req.valid("json");
 
-      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, taskId);
-      if (!task) throw notFound("Story not found");
-      await requireMember(databases, task.workspaceId, user.$id);
+      const { task, access } = await loadTaskAccess(databases, taskId, user.$id);
+      const hidden = await hiddenProjectIds(databases, access);
       if (changes.assigneeId && changes.assigneeId !== task.assigneeId) {
         await requireMemberInWorkspace(databases, changes.assigneeId, task.workspaceId);
       }
 
-      const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false });
+      const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false, hiddenProjectIds: hidden });
       const impact = explainChangeImpact({
         task: toInsightTask(task),
         change: changes,

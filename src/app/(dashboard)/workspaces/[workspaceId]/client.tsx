@@ -1,5 +1,8 @@
 "use client";
 
+import { useCanCreateStories } from "@/features/tasks/hooks/use-can-create-stories";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
+import { WorkspacePermission } from "@/lib/rbac";
 import Link from "next/link";
 import { CalendarIcon, PlusIcon, SettingsIcon } from "lucide-react";
 
@@ -84,6 +87,7 @@ interface TaskListProps {
 export const TaskList = ({ data, total }: TaskListProps) => {
   const workspaceId = useWorkspaceId();
   const { open: createTask } = useCreateTaskModal();
+  const canCreate = useCanCreateStories();
 
   return (
     <div className="flex flex-col gap-y-4 col-span-1">
@@ -92,9 +96,11 @@ export const TaskList = ({ data, total }: TaskListProps) => {
           <p className="text-lg font-semibold">
             Stories ({total})
           </p>
-          <Button variant="muted" size="icon" onClick={createTask} aria-label="New story">
-            <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
-          </Button>
+          {canCreate && (
+            <Button variant="muted" size="icon" onClick={createTask} aria-label="New story">
+              <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
+            </Button>
+          )}
         </div>
         <DottedSeparator className="my-4" />
         <ul className="flex flex-col gap-y-4">
@@ -145,6 +151,8 @@ interface ProjectListProps {
 };
 
 export const ProjectList = ({ data, total }: ProjectListProps) => {
+  const { can } = useCurrentMember({ workspaceId: useWorkspaceId() });
+  const canCreateProject = can(WorkspacePermission.CREATE_PROJECT);
   const workspaceId = useWorkspaceId();
   const { open: createProject } = useCreateProjectModal();
 
@@ -155,9 +163,11 @@ export const ProjectList = ({ data, total }: ProjectListProps) => {
           <p className="text-lg font-semibold">
             Projects ({total})
           </p>
+          {canCreateProject && (
           <Button variant="secondary" size="icon" onClick={createProject} aria-label="Create project">
             <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
           </Button>
+          )}
         </div>
         <DottedSeparator className="my-4" />
         <ul className="grid grid-cols-1 lg:grid-cols-2 gap-4">

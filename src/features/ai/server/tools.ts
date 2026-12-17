@@ -8,8 +8,9 @@ import {
   MEMBERS_ID,
 } from "@/config";
 import { TaskStatus } from "@/features/tasks/types";
-import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
+import { hiddenProjectIds, loadAccess, type AccessContext } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
 import { dateKeyToStorage, diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
 import { TaskPriority, type Task } from "@/features/tasks/types";
 import { isOverdue as isOverdueStory, isTerminal, priorityOf } from "@/lib/story-scales";
@@ -84,6 +85,8 @@ export const getAITools = (
   databases: Databases,
   user: AIUser,
   timeZone: string = "UTC",
+  /** The conversation's workspace: tools refuse any other workspace ID. */
+  scope?: { workspaceId: string },
 ) => {
   const isOverdue = (task: AITask) => {
     if (task.status === TaskStatus.DONE) return false;
@@ -91,27 +94,38 @@ export const getAITools = (
     return !!key && diffDateKeys(key, todayKey(timeZone)) < 0;
   };
 
-  const checkWorkspaceAccess = async (workspaceId: string) => {
-    if (!user?.$id) {
-      throw new Error("Unauthorized");
+  /**
+   * Every tool call re-checks authorization with the shared RBAC model
+   * (src/lib/rbac.ts) at execution time; nothing the model or the browser
+   * sends is trusted:
+   *  - the workspace must be the conversation's workspace (a model-supplied
+   *    ID for another workspace is refused, even one the user belongs to);
+   *  - the caller must still be a member with workspace.ai.use (checked
+   *    fresh, so a removal or demotion applies to the next tool call);
+   *  - private projects the caller cannot see are excluded from every result.
+   */
+  const checkWorkspaceAccess = async (workspaceId: string, permission: WorkspacePermission = WorkspacePermission.USE_AI) => {
+    if (!user?.$id) throw new Error("Unauthorized");
+    if (scope && workspaceId !== scope.workspaceId) {
+      throw new Error("This conversation is about another workspace. Open that workspace to ask about it.");
     }
-
-    const member = await getMember({
-      databases,
-      workspaceId,
-      userId: user.$id,
-    });
-
-    if (!member) {
+    let access: AccessContext;
+    try {
+      access = await loadAccess(databases, workspaceId, user.$id);
+    } catch {
       throw new Error("You are not a member of this workspace");
     }
-
-    return member;
+    if (!access.can(WorkspacePermission.USE_AI) || !access.can(permission)) {
+      throw new Error("Your role does not allow this.");
+    }
+    const hidden = await hiddenProjectIds(databases, access);
+    return { member: access.member, access, hidden };
   };
 
-  const projectInWorkspace = async (projectId: string, workspaceId: string) => {
+  /** A project the caller can see in this workspace (private projects look missing). */
+  const projectInWorkspace = async (projectId: string, workspaceId: string, hidden?: Set<string>) => {
     const project = await databases.getDocument(DATABASE_ID, PROJECTS_ID, projectId).catch(() => null);
-    return !!project && (project as unknown as { workspaceId: string }).workspaceId === workspaceId;
+    return !!project && (project as unknown as { workspaceId: string }).workspaceId === workspaceId && !hidden?.has(projectId);
   };
 
   return {
@@ -134,7 +148,8 @@ export const getAITools = (
         search,
       }) => {
         try {
-          const member = await checkWorkspaceAccess(workspaceId);
+          const { member, hidden } = await checkWorkspaceAccess(workspaceId);
+          if (projectId && hidden.has(projectId)) return { error: "Project not found in this workspace." };
 
           const queries = [
             Query.equal("workspaceId", workspaceId),
@@ -155,7 +170,7 @@ export const getAITools = (
 
           const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks as unknown as AITask[];
+          let resultTasks = (tasks as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
           if (overdue) {
             resultTasks = resultTasks.filter(isOverdue);
           }
@@ -179,7 +194,7 @@ export const getAITools = (
 
       execute: async ({ workspaceId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
           const projects = await databases.listDocuments(
             DATABASE_ID,
@@ -187,7 +202,7 @@ export const getAITools = (
             [Query.equal("workspaceId", workspaceId)]
           );
 
-          return (projects.documents as unknown as AIProject[]).map((project) => ({
+          return (projects.documents as unknown as AIProject[]).filter((project) => !hidden.has(project.$id)).map((project) => ({
             id: project.$id,
             name: project.name,
             imageUrl: project.imageUrl,
@@ -221,7 +236,8 @@ export const getAITools = (
         assigneeId,
       }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
+          if (projectId && hidden.has(projectId)) return { error: "Project not found in this workspace." };
 
           const queries = [
             Query.equal("workspaceId", workspaceId),
@@ -245,7 +261,7 @@ export const getAITools = (
 
           const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks as unknown as AITask[];
+          let resultTasks = (tasks as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
           if (overdue) {
             resultTasks = resultTasks.filter(isOverdue);
           }
@@ -307,7 +323,7 @@ export const getAITools = (
 
       execute: async ({ workspaceId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
           const { users } = await createAdminClient();
 
@@ -320,9 +336,10 @@ export const getAITools = (
           const members = membersResult.documents as unknown as AIMember[];
 
           // Fetch all workspace tasks (non-DONE for workload)
-          const allTasks = (await listAllDocuments(databases, TASKS_ID, [
+          // Workload counts only stories the caller can see.
+          const allTasks = ((await listAllDocuments(databases, TASKS_ID, [
             Query.equal("workspaceId", workspaceId),
-          ])) as unknown as AITask[];
+          ])) as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
 
           // Build per-member workload data
           const memberWorkloads = await Promise.all(
@@ -397,15 +414,10 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
 
       execute: async ({ workspaceId, projectId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
-          // Verify the project belongs to this workspace
-          const project = await databases.getDocument(
-            DATABASE_ID,
-            PROJECTS_ID,
-            projectId,
-          );
-          if ((project as unknown as { workspaceId: string }).workspaceId !== workspaceId) {
+          // The project must be in this workspace and visible to the caller.
+          if (!(await projectInWorkspace(projectId, workspaceId, hidden))) {
             return { error: "Project not found in this workspace." };
           }
 
@@ -676,11 +688,11 @@ Each finding has evidence, the stories involved and a suggested action. Present 
       }),
       execute: async ({ workspaceId, projectId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
-          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.VIEW_INSIGHTS);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
             return { error: "Project not found in this workspace." };
           }
-          const context = await loadInsightContext(databases, workspaceId, { projectId });
+          const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
           return detectBottlenecks({ ...context, timeZone });
         } catch (error: unknown) {
           return { error: error instanceof Error ? error.message : "Unable to analyse bottlenecks" };
@@ -699,15 +711,15 @@ Only report what the brief contains. Decisions are not recorded in the app, so n
       }),
       execute: async ({ workspaceId, memberId, projectId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.GENERATE_HANDOVER);
           const target = await databases.getDocument(DATABASE_ID, MEMBERS_ID, memberId).catch(() => null);
           if (!target || (target as unknown as AIMember & { workspaceId: string }).workspaceId !== workspaceId) {
             return { error: "That member is not in this workspace." };
           }
-          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
             return { error: "Project not found in this workspace." };
           }
-          const context = await loadInsightContext(databases, workspaceId, { projectId });
+          const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
           const comments = await loadCommentsForTasks(
             databases,
             workspaceId,
@@ -733,11 +745,11 @@ Only report links this tool returns; never infer a dependency from names or desc
       }),
       execute: async ({ workspaceId, projectId, taskId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
-          if (projectId && !(await projectInWorkspace(projectId, workspaceId))) {
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.VIEW_INSIGHTS);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
             return { error: "Project not found in this workspace." };
           }
-          const context = await loadInsightContext(databases, workspaceId, { projectId, withHistory: false });
+          const context = await loadInsightContext(databases, workspaceId, { projectId, withHistory: false, hiddenProjectIds: hidden });
           const all = [...context.contextTasks, ...context.tasks];
           const byId = new Map(all.map((t) => [t.id, t]));
           const graph = buildGraph(context.dependencies);
@@ -814,8 +826,9 @@ Use it for "what happens if I move X to Ben", "can we pull the deadline of X to 
         try {
           const task = (await databases.getDocument(DATABASE_ID, TASKS_ID, taskId).catch(() => null)) as unknown as (AITask & { workspaceId: string; $createdAt: string; $updatedAt: string }) | null;
           if (!task) return { error: "Story not found." };
-          await checkWorkspaceAccess(task.workspaceId);
-          const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false });
+          const { hidden } = await checkWorkspaceAccess(task.workspaceId);
+          if (hidden.has(task.projectId)) return { error: "Story not found." };
+          const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false, hiddenProjectIds: hidden });
           if (change.assigneeId && !context.memberNames.has(change.assigneeId)) {
             return { error: "That assignee is not a member of this workspace." };
           }

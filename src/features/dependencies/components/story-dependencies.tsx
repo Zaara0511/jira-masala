@@ -19,6 +19,8 @@ interface StoryDependenciesProps {
   projectId: string;
   /** Hide the heading (e.g. when embedded in a dialog that has its own). */
   compact?: boolean;
+  /** Show links without add/remove controls (no story.dependencies.manage). */
+  readOnly?: boolean;
 }
 
 /**
@@ -27,13 +29,17 @@ interface StoryDependenciesProps {
  * Finished stories are muted with a check; unfinished blockers are what
  * make this story "Blocked".
  */
-export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, compact }: StoryDependenciesProps) => {
+export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, compact, readOnly = false }: StoryDependenciesProps) => {
   const { data, isLoading, isError, error, refetch } = useGetStoryDependencies(taskId);
   const { mutate: create, isPending: isCreating } = useCreateDependency();
   const { mutate: remove, isPending: isRemoving } = useDeleteDependency();
 
   const linked = [taskId, ...(data?.blockedBy.map((s) => s.id) ?? []), ...(data?.blocks.map((s) => s.id) ?? [])];
-  const openBlockers = data?.blockedBy.filter((s) => !s.done) ?? [];
+  const visibleOpen = data?.blockedBy.filter((s) => !s.done).length ?? 0;
+  // Blockers in private projects the caller cannot see are not listed, but
+  // they still block: the count comes from the server.
+  const hiddenOpen = (data as { hiddenOpenBlockers?: number } | undefined)?.hiddenOpenBlockers ?? 0;
+  const openCount = visibleOpen + hiddenOpen;
 
   return (
     <section aria-labelledby={`deps-${taskId}`} className={cn(!compact && "rounded-lg border p-4")}>
@@ -45,13 +51,13 @@ export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, co
           <p
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium",
-              openBlockers.length ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground",
+              openCount ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground",
             )}
             role="status"
           >
-            {openBlockers.length ? <Lock className="size-3.5" aria-hidden /> : <Unlock className="size-3.5" aria-hidden />}
-            {openBlockers.length
-              ? `Blocked: waiting on ${openBlockers.length} unfinished stor${openBlockers.length === 1 ? "y" : "ies"}`
+            {openCount ? <Lock className="size-3.5" aria-hidden /> : <Unlock className="size-3.5" aria-hidden />}
+            {openCount
+              ? `Blocked: waiting on ${openCount} unfinished stor${openCount === 1 ? "y" : "ies"}${hiddenOpen ? ` (${hiddenOpen} in a project you cannot see)` : ""}`
               : data.blockedBy.length
                 ? "Not blocked: every blocker is finished"
                 : "Not blocked"}
@@ -77,8 +83,9 @@ export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, co
             onRemove={(s) => remove({ dependencyId: s.dependencyId })}
             removing={isRemoving}
             removeLabel={(s) => `Remove: ${taskName} no longer waits on ${s.name}`}
+            readOnly={readOnly}
             action={
-              <StoryPicker
+              readOnly ? null : <StoryPicker
                 workspaceId={workspaceId}
                 exclude={linked}
                 label="Add blocker"
@@ -91,7 +98,7 @@ export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, co
           <div className="flex flex-col items-center py-0.5" aria-hidden>
             <ArrowDown className="size-4 text-muted-foreground" />
           </div>
-          <div className={cn("rounded-md border-2 px-3 py-2 text-sm font-medium", openBlockers.length ? "border-destructive/40" : "border-primary/40")}>
+          <div className={cn("rounded-md border-2 px-3 py-2 text-sm font-medium", openCount ? "border-destructive/40" : "border-primary/40")}>
             {taskName} <span className="text-xs font-normal text-muted-foreground">(this story)</span>
           </div>
           <div className="flex flex-col items-center py-0.5" aria-hidden>
@@ -107,8 +114,9 @@ export const StoryDependencies = ({ taskId, taskName, workspaceId, projectId, co
             onRemove={(s) => remove({ dependencyId: s.dependencyId })}
             removing={isRemoving}
             removeLabel={(s) => `Remove: ${s.name} no longer waits on ${taskName}`}
+            readOnly={readOnly}
             action={
-              <StoryPicker
+              readOnly ? null : <StoryPicker
                 workspaceId={workspaceId}
                 exclude={linked}
                 label="Add story it blocks"
@@ -133,6 +141,7 @@ function Group({
   removing,
   removeLabel,
   action,
+  readOnly,
 }: {
   title: string;
   hint: string;
@@ -143,6 +152,7 @@ function Group({
   removing: boolean;
   removeLabel: (s: RelatedStory) => string;
   action: React.ReactNode;
+  readOnly: boolean;
 }) {
   return (
     <div className="rounded-md bg-muted/40 p-3">
@@ -175,6 +185,7 @@ function Group({
               {s.projectId !== projectId && s.projectName && (
                 <span className="rounded border px-1.5 text-[11px] text-muted-foreground">{s.projectName}</span>
               )}
+              {!readOnly && (
               <Button
                 type="button"
                 variant="ghost"
@@ -186,6 +197,7 @@ function Group({
               >
                 <X className="size-3.5" aria-hidden />
               </Button>
+              )}
             </li>
           ))}
         </ul>

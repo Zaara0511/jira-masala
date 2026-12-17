@@ -39,9 +39,13 @@ interface EditWorkspaceFormProps {
   initialValues: Workspace;
   /** BUG-21: false for MEMBERs, who see the settings read-only. */
   canManage?: boolean;
+  /** Can see and reset the invite link (workspace.members.invite). */
+  canInvite?: boolean;
+  /** Can delete the workspace (workspace.delete: owners only). */
+  canDelete?: boolean;
 };
 
-export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }: EditWorkspaceFormProps) => {
+export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true, canInvite = canManage, canDelete = canManage }: EditWorkspaceFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateWorkspace();
   const { 
@@ -273,6 +277,7 @@ export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }:
         </CardContent>
       </Card>
 
+      {canInvite && (
       <Card className="w-full h-full border-none shadow-none">
         <CardContent className="p-7">
           <div className="flex flex-col">
@@ -311,8 +316,9 @@ export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true }:
           </div>
         </CardContent>
       </Card>
+      )}
 
-      <Card className={cn("w-full h-full border-none shadow-none", !canManage && "hidden")}>
+      <Card className={cn("w-full h-full border-none shadow-none", !canDelete && "hidden")}>
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Danger Zone</h3>

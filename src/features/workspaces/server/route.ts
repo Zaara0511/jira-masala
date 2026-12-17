@@ -13,7 +13,8 @@ import { getMember } from "@/features/members/utils";
 
 import { generateInviteCode } from "@/lib/utils";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { requireAdmin, requireMember } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
 import { deleteWorkspaceCascade } from "@/lib/server/cascade";
 import { getDocumentOrNull, getDocumentsByIds, listAllDocuments } from "@/lib/server/documents";
 import { badRequest, notFound } from "@/lib/server/errors";
@@ -50,23 +51,36 @@ const app = new Hono()
       const databases = c.get("databases");
       const { workspaceId } = c.req.param();
 
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.VIEW);
 
-      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      const workspace = access.workspace;
       if (!workspace) throw notFound("Workspace not found");
 
-      return c.json({ data: workspace });
+      // The invite code is only for people who may invite.
+      const data = access.can(WorkspacePermission.INVITE_MEMBERS) ? workspace : { ...workspace, inviteCode: "" };
+      return c.json({ data });
     }
   )
   .get(
     "/:workspaceId/info",
     sessionMiddleware,
+    zValidator("query", z.object({ inviteCode: z.string().optional() })),
     async (c) => {
       const databases = c.get("databases");
+      const user = c.get("user");
       const { workspaceId } = c.req.param();
+      const { inviteCode } = c.req.valid("query");
 
       const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
       if (!workspace) throw notFound("Workspace not found");
+
+      // Only members, or someone holding the current invite link, may see
+      // a workspace's name: an ID alone reveals nothing (no IDOR).
+      const isMember = !!(await getMember({ databases, workspaceId, userId: user.$id }));
+      if (!isMember && (!inviteCode || inviteCode !== workspace.inviteCode)) {
+        throw notFound("Workspace not found");
+      }
 
       return c.json({
         data: {
@@ -145,8 +159,8 @@ const app = new Hono()
       const { workspaceId } = c.req.param();
       const { name, image } = c.req.valid("form");
 
-      const member = await requireMember(databases, workspaceId, user.$id);
-      requireAdmin(member, "edit workspace settings");
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.EDIT_SETTINGS, "Only workspace admins can edit workspace settings");
 
       const imageUrl = await resolveImageField(storage, image);
 
@@ -189,8 +203,9 @@ const app = new Hono()
 
       const { workspaceId } = c.req.param();
 
-      const member = await requireMember(databases, workspaceId, user.$id);
-      requireAdmin(member, "delete the workspace");
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.DELETE, "Only the workspace owner can delete the workspace");
+      const member = access.member;
 
       // May be null when a previous attempt failed after deleting the
       // workspace document; the cascade then just finishes the cleanup.
@@ -216,8 +231,8 @@ const app = new Hono()
 
       const { workspaceId } = c.req.param();
 
-      const member = await requireMember(databases, workspaceId, user.$id);
-      requireAdmin(member, "reset the invite link");
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.INVITE_MEMBERS, "Only workspace admins can reset the invite link");
 
       const workspace = await databases.updateDocument<Workspace>(
         DATABASE_ID,
@@ -307,12 +322,15 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId } = c.req.param();
 
-      const member = await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      const member = access.member;
 
       // BUG-07: all-time counts (the cards are labelled "Total …").
-      const tasks = await listAllDocuments<Task>(databases, TASKS_ID, [
+      // Stories in private projects the caller cannot see are not counted.
+      const hidden = await hiddenProjectIds(databases, access);
+      const tasks = (await listAllDocuments<Task>(databases, TASKS_ID, [
         Query.equal("workspaceId", workspaceId),
-      ]);
+      ])).filter((t) => !hidden.has(t.projectId));
 
       return c.json({
         data: computeTaskAnalytics(tasks, member.$id, { timeZone: getRequestTimeZone(c) }),

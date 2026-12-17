@@ -4,7 +4,7 @@ import type { Databases } from "node-appwrite";
 
 import { MEMBERS_ID, PROJECTS_ID, WORKSPACES_ID } from "@/config";
 import { getMember } from "@/features/members/utils";
-import { Member, MemberRole } from "@/features/members/types";
+import { Member } from "@/features/members/types";
 import type { Project } from "@/features/projects/types";
 import type { Workspace } from "@/features/workspaces/types";
 
@@ -29,12 +29,6 @@ export async function requireMember(
     throw forbidden("You are not a member of this workspace");
   }
   return member;
-}
-
-export function requireAdmin(member: Member, action = "do this") {
-  if (member.role !== MemberRole.ADMIN) {
-    throw forbidden(`Only workspace admins can ${action}`);
-  }
 }
 
 export async function requireWorkspace(databases: Databases, workspaceId: string) {

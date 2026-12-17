@@ -4,6 +4,7 @@ import { useGetWorkspace } from "@/features/workspaces/api/use-get-workspace";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { EditWorkspaceForm } from "@/features/workspaces/components/edit-workspace-form";
 import { useCurrentMember } from "@/features/members/api/use-current-member";
+import { WorkspacePermission } from "@/lib/rbac";
 
 import { PageLoader } from "@/components/page-loader";
 import { PageError } from "@/components/page-error";
@@ -11,7 +12,7 @@ import { PageError } from "@/components/page-error";
 export const WorkspaceIdSettingsClient = () => {
   const workspaceId = useWorkspaceId();
   const { data: initialValues, isLoading } = useGetWorkspace({ workspaceId });
-  const { isAdmin, isLoading: isLoadingMember } = useCurrentMember({ workspaceId });
+  const { isAdmin, can, isLoading: isLoadingMember } = useCurrentMember({ workspaceId });
 
   if (isLoading || isLoadingMember) {
     return <PageLoader />
@@ -23,7 +24,12 @@ export const WorkspaceIdSettingsClient = () => {
 
   return (
     <div className="w-full lg:max-w-xl">
-      <EditWorkspaceForm initialValues={initialValues} canManage={isAdmin} />
+      <EditWorkspaceForm
+        initialValues={initialValues}
+        canManage={isAdmin}
+        canInvite={can(WorkspacePermission.INVITE_MEMBERS)}
+        canDelete={can(WorkspacePermission.DELETE)}
+      />
     </div>
   );
 };

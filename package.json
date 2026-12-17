@@ -13,7 +13,8 @@
     "test:api": "vitest run tests/api",
     "test:e2e": "npm run build:e2e && playwright test",
     "cleanup:orphans": "tsx scripts/cleanup-orphans.ts",
-    "build:e2e": "scripts/e2e-env.sh next build"
+    "build:e2e": "scripts/e2e-env.sh next build",
+    "migrate:rbac": "tsx scripts/migrate-rbac.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.88",

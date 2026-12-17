@@ -11,6 +11,7 @@ process.env.NEXT_PUBLIC_APPWRITE_ACTIVITIES_ID = "activities";
 process.env.NEXT_PUBLIC_APPWRITE_NOTIFICATIONS_ID = "notifications";
 process.env.NEXT_PUBLIC_APPWRITE_COMMENTS_ID = "comments";
 process.env.NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID = "dependencies";
+process.env.NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID = "projectMembers";
 process.env.NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID = "images";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
 

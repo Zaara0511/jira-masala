@@ -59,3 +59,11 @@ Source: [PRODUCT_EVALUATION_AND_ROADMAP.md](PRODUCT_EVALUATION_AND_ROADMAP.md).
 | JM-405 | Living project brief | Project context is scattered | Shareable brief: goal, health, decisions, risks, key people | P4 | M | JM-204 | Proposed |
 | JM-501 | Stale-work nudges and email digest | Stale work and old questions go unnoticed | Configurable nudges and a weekly digest by email | P4 | M | Email provider | Proposed |
 | JM-502 | Semantic search and duplicate detection | Keyword search misses related work | "Similar stories" and duplicate warnings at create time | P4 | H | Vector store (new infrastructure); privacy review | Proposed |
+
+## Phase 2 (delivered)
+
+| ID | Name | Problem | Expected outcome | Priority | Complexity | Dependencies | Status |
+|---|---|---|---|---|---|---|---|
+| JM-600 | Role-based access control | Only ADMIN and MEMBER roles; no owner, viewer, project roles or private projects; inconsistent checks; AI tools not workspace-bound | Owner/Admin/Member/Viewer plus per-project roles; granular permissions in one model; server enforcement everywhere, including AI; role-management UI; dry-run migration | P0 | H | Staging: members.role enum, projectMembers, projects.isPrivate | Done locally (staging verification pending) |
+| JM-601 | Server-key database access | Collection permissions may let users bypass the API via Appwrite directly | DB calls use a server API key; collections closed to users | P0 | M | Staging | Proposed |
+| JM-602 | Fix the project-page navigation race | A story link click sometimes does not navigate (pre-existing) | Root cause found and fixed; the test retry removed | P1 | M | None | Proposed |

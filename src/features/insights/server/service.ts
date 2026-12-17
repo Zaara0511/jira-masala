@@ -53,7 +53,13 @@ export const toInsightTask = (task: Task): InsightTask => ({
 export async function loadInsightContext(
   databases: Databases,
   workspaceId: string,
-  options: { projectId?: string; now?: Date; withHistory?: boolean } = {},
+  options: {
+    projectId?: string;
+    now?: Date;
+    withHistory?: boolean;
+    /** Private projects the caller cannot see: their stories and links are left out. */
+    hiddenProjectIds?: Set<string>;
+  } = {},
 ): Promise<InsightContext> {
   const taskQueries = [Query.equal("workspaceId", workspaceId)];
   if (options.projectId) taskQueries.push(Query.equal("projectId", options.projectId));
@@ -77,7 +83,9 @@ export async function loadInsightContext(
   const names = await getUserSummaries(users, members.map((m) => m.userId));
   const memberNames = new Map(members.map((m) => [m.$id, names.get(m.userId)?.name ?? "Unknown user"]));
 
-  const taskIds = new Set(taskDocs.map((t) => t.$id));
+  const hidden = options.hiddenProjectIds ?? new Set<string>();
+  const visibleTasks = taskDocs.filter((t) => !hidden.has(t.projectId));
+  const taskIds = new Set(visibleTasks.map((t) => t.$id));
   const statusChanges = activities
     .map(statusChangeFromActivity)
     .filter((c): c is StatusChange => !!c && taskIds.has(c.taskId));
@@ -86,11 +94,16 @@ export async function loadInsightContext(
     .filter((e) => taskIds.has(e.blockerId) || taskIds.has(e.blockedId))
     .map((e) => ({ blockerId: e.blockerId, blockedId: e.blockedId }));
   const outside = Array.from(new Set(edges.flatMap((e) => [e.blockerId, e.blockedId]))).filter((id) => !taskIds.has(id));
-  const contextDocs = (await getDocumentsByIds<Task>(databases, TASKS_ID, outside)).filter((t) => t.workspaceId === workspaceId);
+  const contextDocs = (await getDocumentsByIds<Task>(databases, TASKS_ID, outside)).filter(
+    (t) => t.workspaceId === workspaceId && !hidden.has(t.projectId),
+  );
+  const contextIds = new Set(contextDocs.map((t) => t.$id));
+  // A link to a story the caller cannot see is left out (its existence is not revealed).
+  const visibleEdges = edges.filter((e) => (taskIds.has(e.blockerId) || contextIds.has(e.blockerId)) && (taskIds.has(e.blockedId) || contextIds.has(e.blockedId)));
 
   return {
-    tasks: taskDocs.map(toInsightTask),
-    dependencies: edges,
+    tasks: visibleTasks.map(toInsightTask),
+    dependencies: visibleEdges,
     contextTasks: contextDocs.map(toInsightTask),
     members,
     memberNames,

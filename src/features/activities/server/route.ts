@@ -4,7 +4,9 @@ import { zValidator } from "@hono/zod-validator";
 import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { requireMember } from "@/lib/server/access";
+import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { notFound } from "@/lib/server/errors";
+import { WorkspacePermission } from "@/lib/rbac";
 import { DATABASE_ID, ACTIVITIES_ID } from "@/config";
 import { Activity } from "../types";
 
@@ -38,7 +40,10 @@ const app = new Hono()
         offset
       } = c.req.valid("query");
 
-      await requireMember(databases, workspaceId, user.$id);
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.VIEW_ACTIVITY);
+      const hidden = await hiddenProjectIds(databases, access);
+      if (projectId && hidden.has(projectId)) throw notFound("Project not found");
 
       const queries = [
         Query.equal("workspaceId", workspaceId),
@@ -48,6 +53,8 @@ const app = new Hono()
       ];
 
       if (projectId) queries.push(Query.equal("projectId", projectId));
+      // Activity from private projects the caller cannot see is not listed.
+      for (const id of Array.from(hidden)) queries.push(Query.notEqual("projectId", id));
       if (userId) queries.push(Query.equal("userId", userId));
       if (eventCategory) queries.push(Query.equal("eventCategory", eventCategory));
       if (action) queries.push(Query.equal("action", action));
