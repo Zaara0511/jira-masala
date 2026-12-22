@@ -178,7 +178,7 @@ export const getAITools = (
           return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
-            error: error instanceof Error ? error.message : "Unable to get tasks",
+            error: error instanceof Error ? error.message : "Unable to get stories",
           };
         }
       },
@@ -269,7 +269,7 @@ export const getAITools = (
           return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
-            error: error instanceof Error ? error.message : "Unable to get tasks",
+            error: error instanceof Error ? error.message : "Unable to get stories",
           };
         }
       },

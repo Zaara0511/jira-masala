@@ -214,7 +214,7 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
             value={`${health.completionRate}%`}
             className={health.completionRate >= 75 ? "text-emerald-600" : undefined}
           />
-          <HealthMetric label="Total tasks" value={health.totalTasks} />
+          <HealthMetric label="Total stories" value={health.totalTasks} />
           <HealthMetric label="Completed" value={health.completedTasks} />
           <HealthMetric
             label="Overdue"

@@ -65,7 +65,8 @@ test.describe("Frontend and UX (Phase E)", () => {
       message: 'Bob commented on "Notified story"', entityType: "comment", entityId: "comment-1", entityName: "Notified story", isRead: false,
     });
     await page.goto(`/workspaces/${workspace.$id}/notifications`);
-    await page.getByRole("link", { name: /New comment on your task/ }).click();
+    // An old entry, stored with "task" wording, is shown with "story" (QA-14).
+    await page.getByRole("link", { name: /New comment on your story/ }).click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${task.$id}$`));
   });
 

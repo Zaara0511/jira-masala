@@ -42,6 +42,7 @@ import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
 
 import { Task, TaskPriority, TaskStatus } from "../types";
 import { createTaskSchema, updateTaskSchema } from "../schemas";
+import { statusLabel, storiesCount } from "@/lib/activity-text";
 
 /** Load a task and check that the current user may access it (404 / 403). */
 /** The project must exist in the workspace and the assignee must be able to see it. */
@@ -334,7 +335,7 @@ const app = new Hono()
         entityType: "task",
         entityId: task.$id,
         entityName: task.name,
-        description: "Task deleted"
+        description: "Story deleted"
       });
 
       return c.json({ data: { $id: task.$id } });
@@ -499,7 +500,7 @@ const app = new Hono()
         entityType: "task",
         entityId: task.$id,
         entityName: task.name,
-        description: "Task created"
+        description: "Story created"
       });
 
       if (assigneeMember.userId !== user.$id) {
@@ -512,7 +513,7 @@ const app = new Hono()
           actorId: user.$id,
           actorName: user.name,
           type: NotificationType.TASK_ASSIGNED,
-          title: "Task assigned to you",
+          title: "Story assigned to you",
           message: `${user.name} assigned "${task.name}" to you.`,
           entityType: "task",
           entityId: task.$id,
@@ -605,12 +606,12 @@ const app = new Hono()
       }
 
       const changeDescriptions = [];
-      if (existingTask.status !== task.status) changeDescriptions.push(`Status changed from ${existingTask.status} to ${task.status}`);
+      if (existingTask.status !== task.status) changeDescriptions.push(`Status changed from ${statusLabel(existingTask.status)} to ${statusLabel(task.status)}`);
       if (existingTask.assigneeId !== task.assigneeId) changeDescriptions.push(`Assignee changed`);
       if (toDateKey(existingTask.dueDate) !== toDateKey(task.dueDate)) changeDescriptions.push(`Due date changed from ${toDateKey(existingTask.dueDate) ?? "none"} to ${toDateKey(task.dueDate) ?? "none"}`);
       if (existingTask.name !== task.name) changeDescriptions.push(`Name changed`);
 
-      const activityDescription = changeDescriptions.length > 0 ? changeDescriptions.join(", ") : "Task updated";
+      const activityDescription = changeDescriptions.length > 0 ? changeDescriptions.join(", ") : "Story updated";
 
       await createActivity({
         databases,
@@ -645,10 +646,10 @@ const app = new Hono()
             actorId: user.$id,
             actorName: user.name,
             type: assigneeChanged ? NotificationType.TASK_ASSIGNED : NotificationType.TASK_STATUS_CHANGED,
-            title: assigneeChanged ? "Task assigned to you" : "Task status changed",
+            title: assigneeChanged ? "Story assigned to you" : "Story status changed",
             message: assigneeChanged
               ? `${user.name} assigned "${task.name}" to you.`
-              : `${user.name} changed status of "${task.name}" to ${task.status}.`,
+              : `${user.name} changed status of "${task.name}" to ${statusLabel(task.status)}.`,
             entityType: "task",
             entityId: task.$id,
             entityName: task.name,
@@ -744,7 +745,7 @@ const app = new Hono()
             eventCategory: EventCategory.TASKS,
             action: EventAction.UPDATED,
             entityType: "task",
-            description: `Reordered ${count} task(s)`
+            description: `Reordered ${storiesCount(count)}`
           });
         }
       } else {
@@ -763,7 +764,7 @@ const app = new Hono()
               entityType: "task",
               entityId: task.$id,
               entityName: task.name,
-              description: `Status changed from ${previousStatus} to ${task.status}`,
+              description: `Status changed from ${statusLabel(previousStatus)} to ${statusLabel(task.status)}`,
               metadata: JSON.stringify({ previousStatus, newStatus: task.status }),
             });
           })
@@ -831,7 +832,7 @@ const app = new Hono()
           entityType: "task",
           entityId: task.$id,
           entityName: task.name,
-          description: `Status changed from ${task.status} to ${status}`,
+          description: `Status changed from ${statusLabel(task.status)} to ${statusLabel(status)}`,
           metadata: JSON.stringify({ previousStatus: task.status, newStatus: status }),
         });
       } else {
@@ -845,7 +846,7 @@ const app = new Hono()
           eventCategory: EventCategory.TASKS,
           action: EventAction.UPDATED,
           entityType: "task",
-          description: "Reordered 1 task(s)",
+          description: `Reordered ${storiesCount(1)}`,
         });
       }
 

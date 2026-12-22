@@ -105,6 +105,7 @@ const app = new Hono()
       const tools = getAITools(databases, user, timeZone, { workspaceId });
 
       const systemPrompt = `You are the Jira-Masala Assistant. You are a helpful, production-quality project management AI.
+In everything you write to the user, call work items "stories" (never "tasks"), and write statuses as Backlog, Todo, In Progress, In Review and Done.
 You have access to the user's workspace via tools.
 Do not guess or hallucinate project or task data. If a question is about the user's project, call the appropriate tool.
 Every change goes through a review card: proposeStory / proposeStoryPlan for new stories, proposeTaskUpdate for existing ones. You cannot write to the database directly.

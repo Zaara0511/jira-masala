@@ -194,7 +194,7 @@ const app = new Hono()
           actorId: user.$id,
           actorName: user.name,
           type: isReply ? NotificationType.COMMENT_REPLIED : NotificationType.TASK_COMMENTED,
-          title: isReply ? "New reply to your comment" : "New comment on your task",
+          title: isReply ? "New reply to your comment" : "New comment on your story",
           message: isReply
             ? `${user.name} replied to your comment on "${task.name}"`
             : `${user.name} commented on "${task.name}"`,

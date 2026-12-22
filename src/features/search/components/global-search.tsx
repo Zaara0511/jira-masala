@@ -115,7 +115,7 @@ export const GlobalSearch = () => {
                 aria-expanded={!!results?.length}
                 aria-controls="global-search-results"
                 aria-activedescendant={results?.length ? `global-search-result-${active}` : undefined}
-                placeholder="Search tasks, projects, comments..."
+                placeholder="Search stories, projects, comments..."
                 className="border-0 focus-visible:ring-0 focus-visible:ring-offset-0 px-0 shadow-none text-base"
               />
             </div>

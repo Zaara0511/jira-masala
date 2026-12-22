@@ -15,6 +15,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/page-loader";
 import { InlineError } from "@/components/inline-state";
+import { formatActivityText } from "@/lib/activity-text";
 
 const NotificationsPage = () => {
   const workspaceId = useWorkspaceId();
@@ -105,14 +106,14 @@ const NotificationsPage = () => {
                       <div className="flex items-center justify-between">
                         <p className={`text-sm ${isUnread ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}>
                           {isUnread && <span className="sr-only">Unread: </span>}
-                          {notification.title}
+                          {formatActivityText(notification.title)}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {formatDistanceToNow(new Date(notification.$createdAt), { addSuffix: true })}
                         </p>
                       </div>
                       <p className="text-sm text-neutral-600 break-words">
-                        {notification.message}
+                        {formatActivityText(notification.message)}
                       </p>
                     </div>
                     {isUnread && (

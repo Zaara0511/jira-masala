@@ -304,4 +304,38 @@ test.describe("QA bugs", () => {
     await expect(dialog.getByLabel("Story Name")).toHaveValue("Mocked title");
     await expect(dialog.getByRole("status").filter({ hasText: /Couldn't|isn't available/ })).toHaveCount(0);
   });
+
+  test("14/15. users see 'story' and readable statuses, including in old entries", async ({ page, context, emulator }) => {
+    const { workspace, project, alice } = await seedAlice(emulator, context);
+    const old = (description: string, metadata?: string) =>
+      emulator.insert("activities", {
+        workspaceId: workspace.$id, projectId: project.$id, userId: alice.$id, userName: "Alice",
+        eventCategory: "tasks", action: "status_changed", entityType: "task", entityName: "Legacy", description,
+        ...(metadata ? { metadata } : {}),
+      });
+    await old("Task created");
+    await old("Status changed from IN_PROGRESS to IN_REVIEW", JSON.stringify({ previousStatus: "IN_PROGRESS", newStatus: "IN_REVIEW" }));
+    await old("Reordered 3 task(s)");
+
+    await page.goto(`/workspaces/${workspace.$id}/activity`);
+    const main = page.locator("#main-content");
+    await expect(main.getByText("Story created")).toBeVisible();
+    await expect(main.getByText("Status changed from In Progress to In Review")).toBeVisible();
+    await expect(main.getByText("Reordered 3 stories")).toBeVisible();
+    await expect(main.getByText(/IN_PROGRESS|IN_REVIEW|task\(s\)|Task created/)).toHaveCount(0);
+    await expect(main.getByRole("cell", { name: /^tasks$/ })).toHaveCount(0);
+
+    await main.getByRole("row").filter({ hasText: "Status changed from In Progress to In Review" }).getByRole("button", { name: "Show activity details" }).click();
+    const details = page.getByRole("dialog");
+    await expect(details.getByText(/"previousStatus": "In Progress"/)).toBeVisible();
+    await expect(details.getByText(/IN_PROGRESS/)).toHaveCount(0);
+
+    const { member } = { member: (await emulator.all("members"))[0] };
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "One story" });
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=health`);
+    await expect(page.getByText("Total stories", { exact: true })).toBeVisible();
+    await expect(page.getByText("Total tasks", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByPlaceholder("Search stories, projects, comments...")).toBeVisible();
+  });
 });

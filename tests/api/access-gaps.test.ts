@@ -175,7 +175,7 @@ describe("G4: activity without a project", () => {
     });
     expect(res.status).toBe(200);
     const reorder = emulator.all("activities").find((a) => String(a.description).startsWith("Reordered"));
-    expect(reorder).toMatchObject({ projectId: w.S.$id, description: "Reordered 2 task(s)" });
+    expect(reorder).toMatchObject({ projectId: w.S.$id, description: "Reordered 2 stories" });
 
     const asMia = await call(`/api/activities?workspaceId=${w.ws}`, { session: w.mia.session });
     expect(asMia.status).toBe(200);

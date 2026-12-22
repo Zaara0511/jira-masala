@@ -357,8 +357,8 @@ export async function analyzeProjectHealth(
     risks.push({
       type: "OVERDUE_TASKS",
       severity,
-      title: `${overdueTasks.length} task${overdueTasks.length > 1 ? "s" : ""} overdue`,
-      description: `${overdueTasks.length} task${overdueTasks.length > 1 ? "s are" : " is"} past ${overdueTasks.length > 1 ? "their" : "its"} due date and still incomplete.`,
+      title: `${overdueTasks.length} ${overdueTasks.length > 1 ? "stories" : "story"} overdue`,
+      description: `${overdueTasks.length} ${overdueTasks.length > 1 ? "stories are" : "story is"} past ${overdueTasks.length > 1 ? "their" : "its"} due date and still incomplete.`,
       affectedTaskNames: overdueTasks.map((t) => t.name),
       affectedMemberNames: Array.from(
         new Set(overdueTasks.map((t) => memberName(t.assigneeId)))
@@ -366,8 +366,8 @@ export async function analyzeProjectHealth(
       metric: overdueTasks.length,
       recommendation:
         overdueTasks.length >= 3
-          ? "Prioritize overdue high-priority tasks before taking on new work."
-          : "Address the overdue task as soon as possible.",
+          ? "Prioritize overdue high-priority stories before taking on new work."
+          : "Address the overdue story as soon as possible.",
     });
   }
 
@@ -381,14 +381,14 @@ export async function analyzeProjectHealth(
     risks.push({
       type: "DEADLINE_PRESSURE",
       severity,
-      title: `${urgentSoon.length} task${urgentSoon.length > 1 ? "s" : ""} due within ${DUE_SOON_DAYS} days`,
-      description: `${highPrioritySoon.length} high-priority and ${urgentSoon.length - highPrioritySoon.length} other task${urgentSoon.length > 1 ? "s are" : " is"} due within the next ${DUE_SOON_DAYS} days.`,
+      title: `${urgentSoon.length} ${urgentSoon.length > 1 ? "stories" : "story"} due within ${DUE_SOON_DAYS} days`,
+      description: `${highPrioritySoon.length} high-priority and ${urgentSoon.length - highPrioritySoon.length} other ${urgentSoon.length > 1 ? "stories are" : "story is"} due within the next ${DUE_SOON_DAYS} days.`,
       affectedTaskNames: urgentSoon.map((t) => t.name),
       affectedMemberNames: Array.from(
         new Set(urgentSoon.map((t) => memberName(t.assigneeId)))
       ),
       metric: urgentSoon.length,
-      recommendation: `Focus the team on high-priority tasks due within the next ${DUE_SOON_DAYS} days.`,
+      recommendation: `Focus the team on high-priority stories due within the next ${DUE_SOON_DAYS} days.`,
     });
   }
 
@@ -401,7 +401,7 @@ export async function analyzeProjectHealth(
       // BUG-11: compare with the threshold; mention the team average only
       // when there is a team to compare with and the member is above it.
       description:
-        `${ol.memberName} currently has ${ol.activeTasks} active tasks with a workload score of ${ol.workloadScore}, ` +
+        `${ol.memberName} currently has ${ol.activeTasks} active stories with a workload score of ${ol.workloadScore}, ` +
         `at or above the overload threshold of ${WORKLOAD_LEVEL_HIGH_THRESHOLD}.` +
         (memberWorkloads.length > 1 && ol.workloadScore > avgWorkload
           ? ` The team average is ${Math.round(avgWorkload * 10) / 10}.`
@@ -411,7 +411,7 @@ export async function analyzeProjectHealth(
       ) || []).map((t) => t.name).slice(0, 5),
       affectedMemberNames: [ol.memberName],
       metric: ol.workloadScore,
-      recommendation: `Consider redistributing suitable tasks from ${ol.memberName} to team members with available capacity.`,
+      recommendation: `Consider redistributing suitable stories from ${ol.memberName} to team members with available capacity.`,
     });
   }
 
@@ -426,11 +426,11 @@ export async function analyzeProjectHealth(
       type: "WORKLOAD_IMBALANCE",
       severity,
       title: "Workload is unevenly distributed",
-      description: `${mostLoaded.memberName} owns ${mostLoaded.weightShare}% of the project's active task weight. The team average workload score is ${Math.round(avgWorkload * 10) / 10}, but ${mostLoaded.memberName}'s score is ${mostLoaded.workloadScore}.`,
+      description: `${mostLoaded.memberName} owns ${mostLoaded.weightShare}% of the project's active story estimate. The team average workload score is ${Math.round(avgWorkload * 10) / 10}, but ${mostLoaded.memberName}'s score is ${mostLoaded.workloadScore}.`,
       affectedTaskNames: [],
       affectedMemberNames: [mostLoaded.memberName],
       metric: mostLoaded.weightShare,
-      recommendation: "Redistribute lower-priority tasks to team members with lighter workload.",
+      recommendation: "Redistribute lower-priority stories to team members with lighter workload.",
     });
   }
 
@@ -444,14 +444,14 @@ export async function analyzeProjectHealth(
     risks.push({
       type: "HIGH_PRIORITY_BACKLOG",
       severity,
-      title: `${highPriorityInBacklog.length} high-priority tasks still in backlog`,
-      description: `${highPriorityInBacklog.length} high-priority task${highPriorityInBacklog.length > 1 ? "s remain" : " remains"} in backlog/todo status and ha${highPriorityInBacklog.length > 1 ? "ve" : "s"} not been started.`,
+      title: `${highPriorityInBacklog.length} high-priority stories still in backlog`,
+      description: `${highPriorityInBacklog.length} high-priority ${highPriorityInBacklog.length > 1 ? "stories remain" : "story remains"} in backlog/todo status and ha${highPriorityInBacklog.length > 1 ? "ve" : "s"} not been started.`,
       affectedTaskNames: highPriorityInBacklog.map((t) => t.name),
       affectedMemberNames: Array.from(
         new Set(highPriorityInBacklog.map((t) => memberName(t.assigneeId)))
       ),
       metric: highPriorityInBacklog.length,
-      recommendation: "Move high-priority backlog tasks into active status and assign them to available team members.",
+      recommendation: "Move high-priority backlog stories into active status and assign them to available team members.",
     });
   }
 
@@ -468,14 +468,14 @@ export async function analyzeProjectHealth(
     risks.push({
       type: "STALLED_TASKS",
       severity: stalledTasks.length >= 3 ? "HIGH" : "MEDIUM",
-      title: `${stalledTasks.length} task${stalledTasks.length > 1 ? "s appear" : " appears"} to have stalled`,
-      description: `${stalledTasks.length} task${stalledTasks.length > 1 ? "s have" : " has"} not been updated in over ${STALL_THRESHOLD_DAYS} days while in an active status.`,
+      title: `${stalledTasks.length} ${stalledTasks.length > 1 ? "stories appear" : "story appears"} to have stalled`,
+      description: `${stalledTasks.length} ${stalledTasks.length > 1 ? "stories have" : "story has"} not been updated in over ${STALL_THRESHOLD_DAYS} days while in an active status.`,
       affectedTaskNames: stalledTasks.map((t) => t.name),
       affectedMemberNames: Array.from(
         new Set(stalledTasks.map((t) => memberName(t.assigneeId)))
       ),
       metric: stalledTasks.length,
-      recommendation: "Review stalled tasks to determine if they are blocked, deprioritized, or need reassignment.",
+      recommendation: "Review stalled stories to determine if they are blocked, deprioritized, or need reassignment.",
     });
   }
 

@@ -120,7 +120,7 @@ export function TodaySection({ workspaceId }: { workspaceId: string }) {
 
         {best_ ? (
           <div className="mt-4 rounded-lg border bg-background p-4" data-best-next>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Best next task</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Best next story</p>
             <p className="mt-1 line-clamp-2 text-base font-semibold [overflow-wrap:anywhere] sm:text-lg" title={best_.name}>
               {best_.name}
             </p>

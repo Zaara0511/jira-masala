@@ -98,10 +98,10 @@ const AIMessageContent = ({ content }: { content: string }) => {
 
 const SUGGESTIONS = [
   "What projects are in this workspace?",
-  "What tasks are assigned to me?",
+  "What stories are assigned to me?",
   "How healthy is this project?",
   "What should we work on today?",
-  "Show overdue tasks.",
+  "Show overdue stories.",
   "Summarize this project.",
   "Build a login system and distribute the work.",
 ];

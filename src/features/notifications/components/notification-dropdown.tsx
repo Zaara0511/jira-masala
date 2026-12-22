@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
+import { formatActivityText } from "@/lib/activity-text";
 
 
 export const NotificationDropdown = () => {
@@ -140,14 +141,14 @@ const handleNotificationClick = (notification: Notification) => {
                   <div className="flex items-start justify-between gap-x-2">
                     <p className={cn("text-sm", !notification.isRead ? "font-semibold text-foreground" : "text-muted-foreground")}>
                       {!notification.isRead && <span className="sr-only">Unread: </span>}
-                      {notification.title}
+                      {formatActivityText(notification.title)}
                     </p>
                     {!notification.isRead && (
                       <span aria-hidden className="h-2 w-2 mt-1.5 rounded-full bg-primary flex-shrink-0" />
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground line-clamp-2">
-                    {notification.message}
+                    {formatActivityText(notification.message)}
                   </p>
                   <p className="text-[11px] text-muted-foreground mt-1">
                     {formatDistanceToNow(new Date(notification.$createdAt), { addSuffix: true })}
