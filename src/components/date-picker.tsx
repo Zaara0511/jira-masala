@@ -18,9 +18,11 @@ interface DatePickerProps {
   onChange: (date: Date) => void;
   className?: string;
   placeholder?: string;
+  /** "Dec 24, 2026" instead of "December 24th, 2026", for tight spots such as filter bars. */
+  compact?: boolean;
 };
 
-export const DatePicker = ({ value, onChange, className, placeholder = "Select date" }: DatePickerProps) => {
+export const DatePicker = ({ value, onChange, className, placeholder = "Select date", compact = false }: DatePickerProps) => {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -28,13 +30,17 @@ export const DatePicker = ({ value, onChange, className, placeholder = "Select d
           variant="outline"
           size="lg"
           className={cn(
-            "w-full justify-start text-left font-normal px-3",
+            "w-full min-w-0 max-w-full justify-start text-left font-normal px-3",
             !value && "text-muted-foreground",
             className
           )}
         >
-          <CalendarIcon className="mr-2 h-4 w-4" />
-          {value ? format(value, "PPP") : <span>{placeholder}</span>}
+          <CalendarIcon className="mr-2 h-4 w-4 shrink-0" aria-hidden />
+          {value ? (
+            <span className="min-w-0 truncate" title={format(value, "PPP")}>{format(value, compact ? "MMM d, yyyy" : "PPP")}</span>
+          ) : (
+            <span className="min-w-0 truncate">{placeholder}</span>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">

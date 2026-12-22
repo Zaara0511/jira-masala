@@ -5,6 +5,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useState, useRef, useEffect, useMemo } from "react";
+import { setAIAssistantOpen, useAIAssistantOpen } from "../hooks/use-ai-assistant-open";
 import { X, Send, Sparkles, Bot, CornerDownLeft, Loader2, Square, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -131,6 +132,29 @@ const isPending = (part: AnyPart) =>
   part.state === "input-streaming" || part.state === "input-available";
 
 /** The assistant is available to roles with workspace.ai.use (not viewers). */
+/**
+ * The launcher, in the page header next to search. It used to float in the
+ * bottom-right corner, where it covered row menus, badges and buttons.
+ */
+export const AIAssistantButton = () => {
+  const workspaceId = useWorkspaceId();
+  const { can, isLoading } = useCurrentMember({ workspaceId });
+  const isOpen = useAIAssistantOpen();
+  if (!workspaceId || isLoading || !can(WorkspacePermission.USE_AI)) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setAIAssistantOpen(!isOpen)}
+      aria-label="Open AI assistant"
+      aria-expanded={isOpen}
+      data-ai-launcher
+    >
+      <Sparkles className="h-5 w-5" aria-hidden />
+    </Button>
+  );
+};
+
 export const AIAssistant = () => {
   const workspaceId = useWorkspaceId();
   const { can, isLoading } = useCurrentMember({ workspaceId });
@@ -143,7 +167,8 @@ const AIAssistantPanel = () => {
   const projectId = useProjectId();
   const taskId = useTaskId();
 
-  const [isOpen, setIsOpen] = useState(false);
+  const isOpen = useAIAssistantOpen();
+  const setIsOpen = setAIAssistantOpen;
   const [input, setInput] = useState("");
   const [isSlow, setIsSlow] = useState(false);
 
@@ -262,19 +287,11 @@ const AIAssistantPanel = () => {
 
   return (
     <>
-      <Button
-        onClick={() => setIsOpen(true)}
-        aria-label="Open AI assistant"
-        className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-xl z-50 bg-blue-600 hover:bg-blue-700 p-0 transition-transform hover:scale-105"
-      >
-        <Sparkles className="h-6 w-6 text-white" />
-      </Button>
-
       {isOpen && (
         <Card
           role="dialog"
           aria-label="AI assistant"
-          className="fixed bottom-24 right-6 w-[400px] h-[650px] max-h-[calc(100vh-8rem)] max-w-[calc(100vw-3rem)] shadow-2xl flex flex-col z-50 overflow-hidden border-gray-200 dark:border-gray-800 bg-background sm:right-6 right-1/2 sm:translate-x-0 translate-x-1/2"
+          className="fixed bottom-6 right-6 w-[400px] h-[650px] max-h-[calc(100vh-8rem)] max-w-[calc(100vw-3rem)] shadow-2xl flex flex-col z-50 overflow-hidden border-gray-200 dark:border-gray-800 bg-background sm:right-6 right-1/2 sm:translate-x-0 translate-x-1/2"
         >
           <CardHeader className="flex flex-row items-center justify-between p-4 border-b bg-muted/30 pb-4 shrink-0">
             <div className="flex flex-col gap-1.5 min-w-0">

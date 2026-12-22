@@ -1,66 +1,35 @@
 import { ProjectAnalyticsResponseType } from "@/features/projects/api/use-get-project-analytics";
 
-
-import { ScrollArea, ScrollBar } from "./ui/scroll-area";
 import { AnalyticsCard } from "./analytics-card";
 import { DottedSeparator } from "./dotted-separator";
 
+/**
+ * The five headline numbers. They wrap onto more rows on narrow screens
+ * instead of scrolling sideways, so the last card is never cut off.
+ */
 export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
+  const cards: Array<{ title: string; value: number; diff: number; good: "up" | "down" | "neutral" }> = [
+    { title: "Total stories", value: data.taskCount, diff: data.taskDifference, good: "neutral" },
+    { title: "Assigned Stories", value: data.assignedTaskCount, diff: data.assignedTaskDifference, good: "neutral" },
+    { title: "Completed Stories", value: data.completedTaskCount, diff: data.completedTaskDifference, good: "up" },
+    { title: "Overdue Stories", value: data.overdueTaskCount, diff: data.overdueTaskDifference, good: "down" },
+    { title: "Incomplete Stories", value: data.incompleteTaskCount, diff: data.incompleteTaskDifference, good: "down" },
+  ];
+
   return (
-    <ScrollArea className="border rounded-lg w-full whitespace-nowrap shrink-0">
-      <div className="w-full flex flex-row">
-        <div className="flex items-center flex-1">
+    <div data-stat-strip className="grid w-full shrink-0 grid-cols-2 rounded-lg border sm:grid-cols-3 xl:grid-cols-5">
+      {cards.map((card, i) => (
+        <div key={card.title} className="flex min-w-0 items-center">
           <AnalyticsCard
-            title="Total stories"
-            value={data.taskCount}
-            variant={data.taskDifference > 0 ? "up" : "down"}
-            increaseValue={data.taskDifference}
-            goodDirection="neutral"
+            title={card.title}
+            value={card.value}
+            variant={card.diff > 0 ? "up" : "down"}
+            increaseValue={card.diff}
+            goodDirection={card.good}
           />
-          <DottedSeparator direction="vertical" />
+          {i < cards.length - 1 && <DottedSeparator direction="vertical" className="hidden xl:flex" />}
         </div>
-        <div className="flex items-center flex-1">
-          <AnalyticsCard
-            title="Assigned Stories"
-            value={data.assignedTaskCount}
-            variant={data.assignedTaskDifference > 0 ? "up" : "down"}
-            increaseValue={data.assignedTaskDifference}
-            goodDirection="neutral"
-          />
-          <DottedSeparator direction="vertical" />
-        </div>
-        <div className="flex items-center flex-1">
-          <AnalyticsCard
-            title="Completed Stories"
-            value={data.completedTaskCount}
-            variant={data.completedTaskDifference > 0 ? "up" : "down"}
-            increaseValue={data.completedTaskDifference}
-          />
-          <DottedSeparator direction="vertical" />
-        </div>
-        <div className="flex items-center flex-1">
-          <AnalyticsCard
-            title="Overdue Stories"
-            value={data.overdueTaskCount}
-            variant={data.overdueTaskDifference > 0 ? "up" : "down"}
-            increaseValue={data.overdueTaskDifference}
-            goodDirection="down"
-          />
-          <DottedSeparator direction="vertical" />
-        </div>
-        <div className="flex items-center flex-1">
-          <AnalyticsCard
-            title="Incomplete Stories"
-            value={data.incompleteTaskCount}
-            variant={data.incompleteTaskDifference > 0 ? "up" : "down"}
-            increaseValue={data.incompleteTaskDifference}
-            goodDirection="down"
-          />
-          <DottedSeparator direction="vertical" />
-        </div>
-      </div>
-      <ScrollBar orientation="horizontal" />
-    </ScrollArea>
+      ))}
+    </div>
   );
 };
-

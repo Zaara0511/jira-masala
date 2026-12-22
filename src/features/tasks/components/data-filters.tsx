@@ -69,7 +69,7 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
 
 
   return (
-    <div className="flex flex-col lg:flex-row gap-2">
+    <div className="flex flex-col lg:flex-row lg:flex-wrap gap-2">
       <Select
         defaultValue={status ?? undefined}
         onValueChange={(value) => onStatusChange(value)}
@@ -173,6 +173,7 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
       <DatePicker
         placeholder="Due date"
         className="h-8 w-full lg:w-auto"
+        compact
         value={dueDate ? new Date(dueDate) : undefined}
         onChange={(date) => {
           setFilters({ dueDate: date ? date.toISOString() : null })

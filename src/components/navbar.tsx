@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { ThemeArt } from "@/components/themes/theme-art";
 import { useParams, usePathname } from "next/navigation";
 
 import { UserButton } from "@/features/auth/components/user-button";
@@ -10,6 +11,7 @@ import { MobileSidebar } from "./mobile-sidebar";
 
 import { GlobalSearch } from "@/features/search/components/global-search";
 import { NotificationDropdown } from "@/features/notifications/components/notification-dropdown";
+import { AIAssistantButton } from "@/features/ai/components/ai-assistant";
 
 interface PageHeading {
   title: string;
@@ -57,7 +59,8 @@ export const Navbar = () => {
   }, [title]);
 
   return (
-    <header className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+    // data-page-header: styling hook for the artistic themes.
+    <header data-page-header className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
         <MobileSidebar />
         <div className="flex min-w-0 flex-col">
@@ -68,9 +71,11 @@ export const Navbar = () => {
             {description}
           </p>
         </div>
+        <ThemeArt slot="header" />
       </div>
       <div className="flex shrink-0 items-center gap-x-2 sm:gap-x-4">
         <GlobalSearch />
+        <AIAssistantButton />
         <NotificationDropdown />
         <UserButton />
       </div>

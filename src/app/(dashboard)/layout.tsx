@@ -23,11 +23,11 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
         <div className="fixed left-0 top-0 hidden lg:block lg:w-[264px] h-full overflow-y-auto">
           <Sidebar />
         </div>
-        <div className="lg:pl-[264px] w-full">
+        <div className="lg:pl-[264px] w-full min-w-0">
           <div className="mx-auto max-w-screen-2xl h-full">
             <Navbar />
-            {/* pb-24 keeps the floating AI button clear of pagination and the last Kanban column. */}
-            <main id="main-content" className="h-full pt-6 pb-24 px-4 sm:px-6 flex flex-col">
+            {/* pb-24: room below the last row (the AI launcher now sits in the header). */}
+            <main id="main-content" className="h-full min-w-0 pt-6 pb-24 px-4 sm:px-6 flex flex-col">
               {children}
             </main>
           </div>

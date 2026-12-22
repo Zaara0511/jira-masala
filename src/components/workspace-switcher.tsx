@@ -35,15 +35,15 @@ export const WorkspaceSwitcher = () => {
         </button>
       </div>
       <Select onValueChange={onSelect} value={workspaceId}>
-        <SelectTrigger className="w-full bg-muted font-medium p-1" aria-label="Current workspace">
+        <SelectTrigger className="w-full min-w-0 bg-muted font-medium p-1 [&>span]:min-w-0" aria-label="Current workspace">
           <SelectValue placeholder="No workspace selected" />
         </SelectTrigger>
         <SelectContent>
           {workspaces?.documents.map((workspace) => (
             <SelectItem key={workspace.$id} value={workspace.$id}>
-              <div className="flex justify-start items-center gap-3 font-medium">
+              <div className="flex min-w-0 justify-start items-center gap-3 font-medium">
                 <WorkspaceAvatar name={workspace.name} image={workspace.imageUrl} />
-                <span className="truncate">{workspace.name}</span>
+                <span className="min-w-0 truncate" title={workspace.name}>{workspace.name}</span>
               </div>
             </SelectItem>
           ))}

@@ -24,17 +24,18 @@ import { PopulatedTask, Task } from "../types";
  * header pretends to sort.
  */
 function Header<T>({ column, label }: { column: Column<T, unknown>; label: string }) {
-  if (!column.getCanSort()) return <span className="px-4 text-sm font-medium">{label}</span>;
+  if (!column.getCanSort()) return <span className="px-2 text-sm font-medium">{label}</span>;
   const sorted = column.getIsSorted();
   const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
   return (
     <Button
       variant="ghost"
+      className="px-2"
       onClick={() => column.toggleSorting(sorted === "asc")}
       aria-label={`Sort by ${label}${sorted ? `, currently ${sorted === "asc" ? "ascending" : "descending"}` : ""}`}
     >
       {label}
-      <Icon className="ml-2 h-4 w-4" aria-hidden />
+      <Icon className="ml-1 h-4 w-4" aria-hidden />
     </Button>
   );
 }
@@ -55,7 +56,7 @@ export const columns: ColumnDef<Task>[] = [
       const task = row.original as PopulatedTask;
       // BUG-13: long (or unbroken) names are truncated, never widen the table.
       return (
-        <div className="flex max-w-[360px] items-center gap-2">
+        <div className="flex min-w-[8rem] max-w-[170px] items-center gap-2 2xl:max-w-[320px]">
           <Link
             href={`/workspaces/${task.workspaceId}/tasks/${task.$id}`}
             className="truncate font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
@@ -77,7 +78,7 @@ export const columns: ColumnDef<Task>[] = [
       return (
         <div className="flex items-center gap-x-2 text-sm font-medium">
           <ProjectAvatar className="size-6" name={project?.name ?? "No project"} image={project?.imageUrl} />
-          <p className="max-w-[200px] truncate" title={project?.name}>{project?.name ?? "No project"}</p>
+          <p className="max-w-[80px] truncate 2xl:max-w-[200px]" title={project?.name}>{project?.name ?? "No project"}</p>
         </div>
       );
     },
@@ -91,7 +92,7 @@ export const columns: ColumnDef<Task>[] = [
       return (
         <div className="flex items-center gap-x-2 text-sm font-medium">
           <MemberAvatar className="size-6" fallbackClassName="text-xs" name={assignee?.name ?? "Unassigned"} />
-          <p className="max-w-[200px] truncate" title={assignee?.name}>{assignee?.name ?? "Unassigned"}</p>
+          <p className="max-w-[80px] truncate 2xl:max-w-[200px]" title={assignee?.name}>{assignee?.name ?? "Unassigned"}</p>
         </div>
       );
     },
@@ -99,12 +100,12 @@ export const columns: ColumnDef<Task>[] = [
   {
     accessorKey: "dueDate",
     header: ({ column }) => <Header column={column} label="Due Date" />,
-    cell: ({ row }) => <TaskDate value={row.original.dueDate} status={row.original.status} />,
+    cell: ({ row }) => <TaskDate value={row.original.dueDate} status={row.original.status} className="whitespace-nowrap" short />,
   },
   {
     accessorKey: "status",
     header: ({ column }) => <Header column={column} label="Status" />,
-    cell: ({ row }) => <Badge variant={row.original.status}>{snakeCaseToTitleCase(row.original.status)}</Badge>,
+    cell: ({ row }) => <Badge variant={row.original.status} className="whitespace-nowrap">{snakeCaseToTitleCase(row.original.status)}</Badge>,
   },
   {
     accessorKey: "priority",

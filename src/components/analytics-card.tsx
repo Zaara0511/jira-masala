@@ -43,13 +43,13 @@ export const AnalyticsCard = ({
   const trendLabel = `${increaseValue > 0 ? "+" : ""}${increaseValue} created this month vs. last month`;
 
   return (
-    <Card className="shadow-none border-none w-full" role="group" aria-label={title}>
-      <CardHeader>
-        <div className="flex items-center gap-x-2.5">
-          <CardDescription className="flex items-center gap-x-2 font-medium overflow-hidden">
-            <span className="truncate text-base">{title}</span>
+    <Card className="shadow-none border-none w-full min-w-0" role="group" aria-label={title}>
+      <CardHeader className="p-4 sm:p-6">
+        <div className="flex min-w-0 items-center gap-x-2.5">
+          <CardDescription className="flex min-w-0 items-center gap-x-2 font-medium overflow-hidden">
+            <span className="truncate text-base" title={title}>{title}</span>
           </CardDescription>
-          <div className="flex items-center gap-x-1" title={trendLabel}>
+          <div className="flex shrink-0 items-center gap-x-1" title={trendLabel}>
             {!neutral && <Icon className={cn(color, "size-4")} aria-hidden />}
             <span className={cn(color, "truncate text-base font-medium")}>
               <span className="sr-only">{trendLabel}: </span>

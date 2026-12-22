@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { ThemeArt } from "@/components/themes/theme-art";
 
 export interface ServerPagination {
   /** Zero-based page index. */
@@ -43,6 +44,9 @@ interface DataTableProps<TData, TValue> {
  * The stories table. Sorting and paging happen on the server, so the table
  * renders exactly the page it is given and never holds the whole collection.
  */
+// The row menu stays reachable when a narrow screen scrolls the table sideways.
+const STICKY_ACTIONS = "sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.18)]";
+
 export function DataTable<TData, TValue>({
   columns,
   data,
@@ -85,6 +89,7 @@ export function DataTable<TData, TValue>({
                   return (
                     <TableHead
                       key={header.id}
+                      className={header.column.id === "actions" ? STICKY_ACTIONS : undefined}
                       aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                     >
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
@@ -99,14 +104,18 @@ export function DataTable<TData, TValue>({
               table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                    <TableCell key={cell.id} className={cell.column.id === "actions" ? STICKY_ACTIONS : undefined}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
-                  No stories match these filters.
+                <TableCell colSpan={columns.length} className="h-24 text-muted-foreground">
+                  {/* Pinned to the visible part of a wide, scrolled table, so phones see it too. */}
+                  <div className="sticky left-0 w-full max-w-[calc(100vw-5rem)] text-center">
+                    <ThemeArt slot="empty" />
+                    No stories match these filters.
+                  </div>
                 </TableCell>
               </TableRow>
             )}
