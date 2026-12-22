@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createSessionClientForTest } from "../support/session-client";
+import { createServerDatabasesForTest } from "../support/session-client";
 import { call, emulator, seedComment, seedTask, seedTwoWorkspaces, useEmulator } from "../support/api";
 
 useEmulator();
@@ -76,7 +76,7 @@ describe("AI insight tools refuse other workspaces", () => {
   it("getBottlenecks, getHandoverBrief and explainChangeImpact return errors, not data, across workspaces", async () => {
     const { alice, b, projectB, taskB } = seedTwoWorkspaces();
     const { getAITools } = await import("@/features/ai/server/tools");
-    const databases = createSessionClientForTest(alice.session);
+    const databases = createServerDatabasesForTest();
     const tools = getAITools(databases, { $id: alice.user.$id, name: "Alice" });
     const run = (tool: { execute?: (...args: never[]) => unknown }, input: unknown) =>
       (tool.execute as (i: unknown, o: unknown) => Promise<unknown>)(input, { toolCallId: "t", messages: [] });
@@ -90,7 +90,7 @@ describe("AI insight tools refuse other workspaces", () => {
   it("rejects a project from another workspace even for a member of the first", async () => {
     const { alice, a, projectB } = seedTwoWorkspaces();
     const { getAITools } = await import("@/features/ai/server/tools");
-    const tools = getAITools(createSessionClientForTest(alice.session), { $id: alice.user.$id, name: "Alice" });
+    const tools = getAITools(createServerDatabasesForTest(), { $id: alice.user.$id, name: "Alice" });
     const out = await (tools.getBottlenecks.execute as (i: unknown, o: unknown) => Promise<unknown>)(
       { workspaceId: a.workspace.$id, projectId: projectB.$id },
       { toolCallId: "t", messages: [] },

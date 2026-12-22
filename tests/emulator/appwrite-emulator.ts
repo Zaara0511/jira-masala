@@ -10,9 +10,11 @@
  *   - at most 100 values per query, custom document ID validation
  *   - datetime attributes normalised to `YYYY-MM-DDTHH:mm:ss.sss+00:00`
  *
- * It is NOT a full Appwrite implementation: document-level permissions are
- * not modelled (the app's collections use collection-level `users` access and
- * every check is done in the API layer, which is what these tests exercise).
+ * It is NOT a full Appwrite implementation. Permissions are modelled at the
+ * collection level only, as the app is configured (F2): database and storage
+ * calls need the server API key, a user's own session is refused, and files
+ * are publicly viewable. Every access check is done in the API layer, which
+ * is what these tests exercise.
  */
 
 export type Doc = Record<string, unknown> & {
@@ -190,6 +192,8 @@ export class AppwriteEmulator {
   tokens = new Map<string, string>(); // oauth token secret -> userId
   files = new Map<string, EmulatorFile>();
   apiKey = "test-api-key";
+  /** Simulates collections and the bucket granting "All users" access (the old setup). Off by default. */
+  allUsersAccess = false;
   /** Optional per-call fault injection: return an error to fail the call. */
   faults: Array<(method: string, path: string) => EmulatorError | null> = [];
   /** Requests seen, for assertions such as "the model was not called". */
@@ -215,6 +219,7 @@ export class AppwriteEmulator {
     this.tokens.clear();
     this.files.clear();
     this.faults = [];
+    this.allUsersAccess = false;
     this.log = [];
   }
 
@@ -342,6 +347,20 @@ export class AppwriteEmulator {
     this.sessionUser(request);
   }
 
+  /**
+   * Database and storage writes, as Appwrite enforces them with the target
+   * permissions (F2): collections and the bucket grant nothing to "All
+   * users", so only the server API key gets through. A signed-in user's own
+   * session is refused with Appwrite's `user_unauthorized`. Set
+   * `allUsersAccess = true` to simulate the old, open configuration.
+   */
+  private requireDataAccess(request: Request) {
+    if (request.headers.get("x-appwrite-key") === this.apiKey) return;
+    this.sessionUser(request); // 401 for guests, as before
+    if (this.allUsersAccess) return;
+    throw new EmulatorError(401, "user_unauthorized", "The current user is not authorized to perform the requested action.");
+  }
+
   private async body(request: Request): Promise<Record<string, unknown>> {
     const type = request.headers.get("content-type") ?? "";
     if (type.includes("application/json")) {
@@ -446,7 +465,7 @@ export class AppwriteEmulator {
 
     // ── Databases ──
     if ((m = path.match(/^\/databases\/([^/]+)\/collections\/([^/]+)\/documents$/))) {
-      this.requireSessionOrKey(request);
+      this.requireDataAccess(request);
       const collectionId = m[2];
       if (method === "GET") {
         const queries = parseQueries(url.searchParams.getAll("queries[]").length
@@ -465,7 +484,7 @@ export class AppwriteEmulator {
       }
     }
     if ((m = path.match(/^\/databases\/([^/]+)\/collections\/([^/]+)\/documents\/([^/]+)$/))) {
-      this.requireSessionOrKey(request);
+      this.requireDataAccess(request);
       const [, , collectionId, documentId] = m;
       const doc = this.collection(collectionId).get(decodeURIComponent(documentId));
       if (!doc) {
@@ -490,7 +509,7 @@ export class AppwriteEmulator {
 
     // ── Storage ──
     if ((m = path.match(/^\/storage\/buckets\/([^/]+)\/files$/)) && method === "POST") {
-      this.requireSessionOrKey(request);
+      this.requireDataAccess(request);
       const b = await this.body(request);
       const file = b.file as File | undefined;
       if (!file) throw new EmulatorError(400, "storage_file_empty", "Empty file passed to the endpoint.");
@@ -513,7 +532,7 @@ export class AppwriteEmulator {
       return new Response(new Blob([file.bytes as BlobPart]), { status: 200, headers: { "content-type": file.mimeType } });
     }
     if ((m = path.match(/^\/storage\/buckets\/([^/]+)\/files\/([^/]+)$/)) && method === "DELETE") {
-      this.requireSessionOrKey(request);
+      this.requireDataAccess(request);
       if (!this.files.delete(m[2])) {
         throw new EmulatorError(404, "storage_file_not_found", "The requested file could not be found.");
       }

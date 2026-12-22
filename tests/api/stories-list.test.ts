@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeProjectHealth } from "@/features/ai/server/project-health";
 
-import { createSessionClientForTest } from "../support/session-client";
+import { createServerDatabasesForTest } from "../support/session-client";
 import { EmulatorError } from "../emulator/appwrite-emulator";
 import { call, emulator, seedTask, seedTwoWorkspaces, seedUser, useEmulator } from "../support/api";
 
@@ -69,7 +69,7 @@ describe("Health uses priority for 'high priority' and the estimate for size", (
     const big = seedTask({ workspaceId: a.workspace.$id, projectId: projectA.$id, assigneeId: a.member.$id, name: "Big", weight: 8 });
     const urgent = seedTask({ workspaceId: a.workspace.$id, projectId: projectA.$id, assigneeId: a.member.$id, name: "Urgent", weight: 1 });
     emulator.collection("tasks").get(urgent.$id)!.priority = "URGENT";
-    const health = await analyzeProjectHealth(createSessionClientForTest(alice.session), a.workspace.$id, projectA.$id);
+    const health = await analyzeProjectHealth(createServerDatabasesForTest(), a.workspace.$id, projectA.$id);
     expect(health.highPriorityPendingCount).toBe(1);
     const ranked = health.priorityRecommendations.map((r) => r.taskName);
     expect(ranked.indexOf("Urgent")).toBeLessThan(ranked.indexOf("Big"));
@@ -80,7 +80,7 @@ describe("Health uses priority for 'high priority' and the estimate for size", (
   it("a DONE story with a past due date is not counted as overdue", async () => {
     const { alice, a, projectA } = seedTwoWorkspaces();
     seedTask({ workspaceId: a.workspace.$id, projectId: projectA.$id, assigneeId: a.member.$id, name: "Shipped", status: "DONE", dueDate: `${day(-10)}T00:00:00.000Z` });
-    const health = await analyzeProjectHealth(createSessionClientForTest(alice.session), a.workspace.$id, projectA.$id);
+    const health = await analyzeProjectHealth(createServerDatabasesForTest(), a.workspace.$id, projectA.$id);
     expect(health.overdueTaskCount).toBe(0);
     const analytics = await call(`/api/projects/${projectA.$id}/analytics`, { session: alice.session });
     expect(analytics.body.data.overdueTaskCount).toBe(0);

@@ -6,7 +6,7 @@ import { projectMembershipId } from "@/lib/server/authz";
 import { planRbacMigration, applyRbacMigration } from "../../scripts/rbac-migration";
 
 import { EmulatorError } from "../emulator/appwrite-emulator";
-import { createSessionClientForTest } from "../support/session-client";
+import { createServerDatabasesForTest } from "../support/session-client";
 import { call, emulator, seedComment, seedMember, seedProject, seedTask, seedUser, seedWorkspace, useEmulator } from "../support/api";
 
 useEmulator();
@@ -343,7 +343,7 @@ describe("AI tools enforce the same permissions at execution time", () => {
 
   const tools = async (session: string, userId: string, workspaceId: string) => {
     const { getAITools } = await import("@/features/ai/server/tools");
-    const t = getAITools(createSessionClientForTest(session), { $id: userId, name: "x" }, "UTC", { workspaceId });
+    const t = getAITools(createServerDatabasesForTest(), { $id: userId, name: "x" }, "UTC", { workspaceId });
     return (name: keyof typeof t, input: unknown) =>
       (t[name] as unknown as { execute: (i: unknown, o: unknown) => Promise<unknown> }).execute(input, { toolCallId: "t", messages: [] });
   };
