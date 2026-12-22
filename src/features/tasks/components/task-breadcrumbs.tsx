@@ -8,6 +8,7 @@ import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
+import { STORY_DELETE_MESSAGE } from "./task-actions";
 
 import { Task } from "../types";
 import { useDeleteTask } from "../api/use-delete-task";
@@ -26,8 +27,8 @@ export const TaskBreadcrumbs = ({
 
   const { mutate, isPending } = useDeleteTask();
   const [ConfirmDialog, confirm] = useConfirm(
-    "Delete story",
-    "This action cannot be undone.",
+    `Delete "${task.name}"?`,
+    STORY_DELETE_MESSAGE,
     "destructive"
   );
 

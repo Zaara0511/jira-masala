@@ -26,7 +26,7 @@ export const KanbanCard = ({ task: rawTask }: KanbanCardProps) => {
           <p className="text-sm line-clamp-2 [overflow-wrap:anywhere]" title={task.name}>{task.name}</p>
           <DependencyIndicator task={task} />
         </div>
-        <TaskActions id={task.$id} projectId={task.projectId}>
+        <TaskActions id={task.$id} projectId={task.projectId} name={task.name}>
           <button
             type="button"
             aria-label={`Actions for ${task.name}`}

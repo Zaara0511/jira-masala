@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
+import { useGetTasks } from "@/features/tasks/api/use-get-tasks";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,6 +46,15 @@ interface EditProjectFormProps {
   initialValues: Project;
 };
 
+/** What deleting a project removes (deleteProjectCascade), with the story count when known. */
+export function projectDeleteMessage(storyCount: number | undefined) {
+  const tail = "This can't be undone.";
+  if (storyCount === 0) return `It has no stories. ${tail}`;
+  if (storyCount === 1) return `Its 1 story, with its comments and notifications, is deleted too. ${tail}`;
+  if (storyCount === undefined) return `All of its stories, with their comments and notifications, are deleted too. ${tail}`;
+  return `All ${storyCount} of its stories, with their comments and notifications, are deleted too. ${tail}`;
+}
+
 export const EditProjectForm = ({ onCancel, initialValues, canDelete = false, canEdit = true }: EditProjectFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateProject();
@@ -53,9 +63,11 @@ export const EditProjectForm = ({ onCancel, initialValues, canDelete = false, ca
     isPending: isDeletingProject
   } = useDeleteProject();
 
+  // QA-17: name the project and say what goes with it, with the story count.
+  const storyCount = useGetTasks({ workspaceId: initialValues.workspaceId, projectId: initialValues.$id, limit: 1, enabled: canDelete }).data?.total;
   const [DeleteDialog, confirmDelete] = useConfirm(
-    "Delete Project",
-    "This action cannot be undone.",
+    `Delete "${initialValues.name}"?`,
+    projectDeleteMessage(storyCount),
     "destructive",
   );
 

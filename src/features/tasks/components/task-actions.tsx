@@ -19,10 +19,15 @@ import { useEditTaskModal } from "../hooks/use-edit-task-modal";
 interface TaskActionsProps {
   id: string;
   projectId: string;
+  /** The story's name, shown in the delete dialog (QA-17). */
+  name?: string;
   children: React.ReactNode;
 };
 
-export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
+/** What deleting a story removes (deleteTaskCascade). */
+export const STORY_DELETE_MESSAGE = "Its comments, notifications and dependency links are deleted too. This can't be undone.";
+
+export const TaskActions = ({ id, projectId, name, children }: TaskActionsProps) => {
   const workspaceId = useWorkspaceId();
   const router = useRouter();
 
@@ -33,8 +38,8 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
   const canDelete = access.can(ProjectPermission.DELETE_STORIES);
   
   const [ConfirmDialog, confirm] = useConfirm(
-    "Delete story",
-    "This action cannot be undone.",
+    name ? `Delete "${name}"?` : "Delete this story?",
+    STORY_DELETE_MESSAGE,
     "destructive"
   );
   const { mutate, isPending } = useDeleteTask();

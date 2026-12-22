@@ -122,7 +122,7 @@ export const columns: ColumnDef<Task>[] = [
     id: "actions",
     enableSorting: false,
     cell: ({ row }) => (
-      <TaskActions id={row.original.$id} projectId={row.original.projectId}>
+      <TaskActions id={row.original.$id} projectId={row.original.projectId} name={row.original.name}>
         <Button variant="ghost" className="size-8 p-0" aria-label={`Actions for ${row.original.name}`}>
           <MoreVertical className="size-4" aria-hidden />
         </Button>

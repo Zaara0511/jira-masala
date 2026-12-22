@@ -364,4 +364,27 @@ test.describe("QA bugs", () => {
     await expect(table.getByText("No stories yet.")).toBeVisible();
     await expect(table.getByRole("button", { name: "Create a story" })).toHaveCount(0);
   });
+
+  test("17. delete dialogs name the project or story and say what goes with it", async ({ page, context, emulator }) => {
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "First story" });
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Second story" });
+
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await page.getByRole("button", { name: "Actions for First story" }).click();
+    await page.getByRole("menuitem", { name: /Delete/ }).click();
+    const storyDialog = page.getByRole("dialog", { name: 'Delete "First story"?' });
+    await expect(storyDialog).toBeVisible();
+    await expect(storyDialog.getByText("Its comments, notifications and dependency links are deleted too.", { exact: false }).last()).toBeVisible();
+    await storyDialog.getByRole("button", { name: "Cancel" }).click();
+    expect((await emulator.all("tasks")).length).toBe(2);
+
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}/settings`);
+    await page.getByRole("button", { name: "Delete Project" }).click();
+    const projectDialog = page.getByRole("dialog", { name: 'Delete "Project A"?' });
+    await expect(projectDialog).toBeVisible();
+    await expect(projectDialog.getByText("All 2 of its stories, with their comments and notifications, are deleted too.", { exact: false }).last()).toBeVisible();
+    await projectDialog.getByRole("button", { name: "Cancel" }).click();
+    expect((await emulator.all("projects")).length).toBe(1);
+  });
 });
