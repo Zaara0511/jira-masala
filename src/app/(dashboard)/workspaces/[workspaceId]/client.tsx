@@ -30,6 +30,8 @@ import { DottedSeparator } from "@/components/dotted-separator";
 import { MemberAvatar } from "@/features/members/components/member-avatar";
 import { cn } from "@/lib/utils";
 import { localDateToKey, relativeDue } from "@/lib/dates";
+import { ThemeArt } from "@/components/themes/theme-art";
+import { TodaySection } from "@/features/workspaces/components/today-section";
 
 /** BUG-27: "in 4 days" / "2 years ago", red when overdue. */
 const DueLabel = ({ value, status }: { value: string; status: string }) => {
@@ -59,22 +61,29 @@ export const WorkspaceIdClient = () => {
     isLoadingProjects ||
     isLoadingMembers;
 
+  // The "today" section loads on its own, above the existing Home content.
+  let rest: React.ReactNode;
   if (isLoading) {
-    return <PageLoader />
-  }
-
-  if (!analytics || !tasks || !projects || !members) {
-    return <PageError message="Failed to load workspace data" />
+    rest = <PageLoader />;
+  } else if (!analytics || !tasks || !projects || !members) {
+    rest = <PageError message="Failed to load workspace data" />;
+  } else {
+    rest = (
+      <>
+        <Analytics data={analytics} />
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <TaskList data={tasks.documents} total={tasks.total} />
+          <ProjectList data={projects.documents} total={projects.total} />
+          <MembersList data={members.documents} total={members.total} />
+        </div>
+      </>
+    );
   }
 
   return (
     <div className="h-full flex flex-col space-y-4">
-      <Analytics data={analytics} />
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <TaskList data={tasks.documents} total={tasks.total} />
-        <ProjectList data={projects.documents} total={projects.total} />
-        <MembersList data={members.documents} total={members.total} />
-      </div>
+      <TodaySection workspaceId={workspaceId} />
+      {rest}
     </div>
   );
 };
@@ -120,8 +129,8 @@ export const TaskList = ({ data, total }: TaskListProps) => {
                     <div className="flex items-center gap-x-2 min-w-0">
                       <p className="truncate max-w-[50%]">{task.project?.name ?? "No project"}</p>
                       <div className="size-1 rounded-full bg-neutral-300" />
-                      <div className="text-sm text-muted-foreground flex items-center">
-                        <CalendarIcon className="size-3 mr-1" />
+                      <div className="text-sm text-muted-foreground flex min-w-0 items-center">
+                        <CalendarIcon className="size-3 mr-1 shrink-0" aria-hidden />
                         <DueLabel value={task.dueDate} status={task.status} />
                       </div>
                     </div>
@@ -132,6 +141,7 @@ export const TaskList = ({ data, total }: TaskListProps) => {
             </li>
           ))}
           <li className="text-sm text-muted-foreground text-center hidden first-of-type:block">
+            <ThemeArt slot="empty" />
             No stories found
           </li>
         </ul>
@@ -174,7 +184,7 @@ export const ProjectList = ({ data, total }: ProjectListProps) => {
           {data.map((project) => (
             <li key={project.$id}>
               <Link href={`/workspaces/${workspaceId}/projects/${project.$id}`}>
-                <Card className="shadow-none rounded-lg hover:opacity-75 transition">
+                <Card data-project-card className="shadow-none rounded-lg hover:opacity-75 transition">
                   <CardContent className="p-4 flex items-center gap-x-2.5">
                     <ProjectAvatar
                       className="size-12"
@@ -230,11 +240,11 @@ export const MembersList = ({ data, total }: MembersListProps) => {
                     className="size-12"
                     name={member.name}
                   />
-                  <div className="flex flex-col items-center overflow-hidden">
-                    <p className="text-lg font-medium line-clamp-1">
+                  <div className="flex w-full min-w-0 flex-col items-center text-center">
+                    <p className="w-full truncate text-lg font-medium" title={member.name}>
                       {member.name}
                     </p>
-                    <p className="text-sm text-muted-foreground line-clamp-1">
+                    <p className="w-full truncate text-sm text-muted-foreground" title={member.email}>
                       {member.email}
                     </p>
                   </div>
