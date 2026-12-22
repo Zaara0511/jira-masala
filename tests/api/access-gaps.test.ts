@@ -284,3 +284,38 @@ describe("G6: invite codes", () => {
     expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=${code}`, { session: outsider.session })).status).toBe(200);
   });
 });
+
+describe("G7: notifications go only to people who can still see the story", () => {
+  const notesFor = (userId: string) => emulator.all("notifications").filter((n) => n.recipientId === userId);
+
+  it("a reply does not notify an author who has left the workspace", async () => {
+    const w = world();
+    const parent = seedComment(w.p1, { $id: w.mia.user.$id, name: "Mia" }, "question");
+    emulator.collection("members").delete(w.miaM.$id);
+    const res = await call("/api/comments", { session: w.owner.session, json: { taskId: w.p1.$id, content: "answer", parentCommentId: parent.$id } });
+    expect(res.status).toBe(200);
+    expect(notesFor(w.mia.user.$id)).toHaveLength(0);
+  });
+
+  it("a mention on a private story notifies only members who can see it", async () => {
+    const w = world();
+    const res = await call("/api/comments", { session: w.owner.session, json: { taskId: w.s1.$id, content: "@Mia and @Pat please look" } });
+    expect(res.status).toBe(200);
+    expect(notesFor(w.mia.user.$id)).toHaveLength(0);
+    expect(notesFor(w.pat.user.$id).map((n) => n.type)).toContain("COMMENT_MENTIONED");
+  });
+
+  it("an assignee who lost access to the private project gets no comment or status notification", async () => {
+    const w = world();
+    w.revoke(w.S, w.patM);
+    expect((await call("/api/comments", { session: w.owner.session, json: { taskId: w.s1.$id, content: "update" } })).status).toBe(200);
+    expect((await call(`/api/tasks/${w.s1.$id}`, { method: "PATCH", session: w.owner.session, json: { status: "IN_PROGRESS" } })).status).toBe(200);
+    expect(notesFor(w.pat.user.$id)).toHaveLength(0);
+  });
+
+  it("still notifies an assignee who can see the story", async () => {
+    const w = world();
+    expect((await call(`/api/tasks/${w.s1.$id}`, { method: "PATCH", session: w.owner.session, json: { status: "IN_PROGRESS" } })).status).toBe(200);
+    expect(notesFor(w.pat.user.$id).map((n) => n.type)).toEqual(["TASK_STATUS_CHANGED"]);
+  });
+});
