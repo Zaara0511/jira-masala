@@ -30,6 +30,8 @@ const app = new Hono()
       try {
         session = await account.createEmailPasswordSession(email, password);
       } catch (error) {
+        // The server key lacks sessions.write: a configuration error (500), not a wrong password.
+        if (error instanceof AppwriteException && error.type === "general_unauthorized_scope") throw error;
         // BUG-08: a wrong password is a 401, not a 500.
         if (error instanceof AppwriteException && (error.code === 401 || error.code === 400)) {
           return c.json({ error: "Invalid email or password" }, 401);
@@ -65,7 +67,8 @@ const app = new Hono()
           return c.json({ error: "An account with this email already exists" }, 409);
         }
         if (error instanceof AppwriteException && error.code === 400) {
-          return c.json({ error: error.message || "Invalid sign-up details" }, 400);
+          // Never echo Appwrite's own message; the form already checks the rules.
+          return c.json({ error: "Invalid sign-up details. Use a valid email and a password of at least 8 characters." }, 400);
         }
         if (error instanceof AppwriteException && error.code === 429) {
           return c.json({ error: "Too many attempts. Please wait and try again." }, 429);

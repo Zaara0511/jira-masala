@@ -5,6 +5,7 @@ import { AUTH_COOKIE, OAUTH_NEXT_COOKIE } from "@/features/auth/constants";
 
 import { createAdminClient } from "@/lib/appwrite";
 import { safeNextPath } from "@/lib/public-url";
+import { safeErrorSummary } from "@/lib/server/errors";
 
 /**
  * OAuth callback: Appwrite sends the browser here with `userId` and
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
     const { account } = await createAdminClient();
     session = await account.createSession(userId, secret);
   } catch (error) {
-    console.warn("[oauth] Could not create session:", error instanceof Error ? error.message : error);
+    console.warn("[oauth] Could not create session:", safeErrorSummary(error));
     return relativeRedirect("/sign-in?error=oauth");
   }
 

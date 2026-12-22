@@ -5,7 +5,7 @@ import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { hiddenProjectIds, loadAccess, projectScopeQueries, requireWorkspacePermission } from "@/lib/server/authz";
-import { notFound } from "@/lib/server/errors";
+import { notFound, safeErrorSummary, isKeyPermissionError } from "@/lib/server/errors";
 import { WorkspacePermission } from "@/lib/rbac";
 import { DATABASE_ID, ACTIVITIES_ID } from "@/config";
 import { Activity } from "../types";
@@ -70,7 +70,8 @@ const app = new Hono()
 
         return c.json({ data: activities });
       } catch (error) {
-        console.error("Failed to list activities", error);
+        if (isKeyPermissionError(error)) throw error;
+        console.error("Failed to list activities", safeErrorSummary(error));
         return c.json({ data: { documents: [], total: 0 } });
       }
     }

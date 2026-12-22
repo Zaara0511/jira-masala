@@ -10,7 +10,7 @@ import { todayKey } from "@/lib/dates";
 import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
 import { WorkspacePermission } from "@/lib/rbac";
 import { getDocumentOrNull } from "@/lib/server/documents";
-import { badRequest } from "@/lib/server/errors";
+import { badRequest, safeErrorSummary } from "@/lib/server/errors";
 import { getRequestTimeZone } from "@/lib/server/timezone";
 import type { Project } from "@/features/projects/types";
 import type { Task } from "@/features/tasks/types";
@@ -249,7 +249,7 @@ IMPORTANT: NEVER show internal database IDs in responses. Use human-readable nam
         // Stop generating (and billing) when the user cancels or leaves.
         abortSignal: c.req.raw.signal,
         onError: ({ error }) => {
-          console.error("[AI] chat error:", error instanceof Error ? error.message : String(error));
+          console.error("[AI] chat error:", safeErrorSummary(error));
         },
       });
 

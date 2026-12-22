@@ -16,7 +16,7 @@ import { createAdminClient } from "@/lib/appwrite";
 import { loadAccess, loadTaskAccess, requireProjectPermission } from "@/lib/server/authz";
 import { ProjectPermission } from "@/lib/rbac";
 import { getDocumentOrNull, getUserSummaries, listAllDocuments } from "@/lib/server/documents";
-import { badRequest, forbidden, notFound } from "@/lib/server/errors";
+import { badRequest, forbidden, notFound, safeErrorSummary } from "@/lib/server/errors";
 
 import { createActivity } from "@/features/activities/server/service";
 import {
@@ -250,7 +250,7 @@ const app = new Hono()
             }
           }
         } catch (error) {
-          console.error("Failed to process mentions:", error);
+          console.error("Failed to process mentions:", safeErrorSummary(error));
         }
       }
 

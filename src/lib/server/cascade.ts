@@ -21,7 +21,7 @@ import {
   deleteDependenciesOfTask,
   deleteDependenciesOfWorkspace,
 } from "@/features/dependencies/server/service";
-import { isAppwriteNotFound } from "./errors";
+import { isAppwriteNotFound, safeErrorSummary } from "./errors";
 import { buildBucketFileUrl, extractBucketFileId } from "./uploads";
 
 /**
@@ -66,7 +66,7 @@ async function deleteFileIfOurs(databases: Databases, storage: Storage | undefin
     await storage.deleteFile(IMAGES_BUCKET_ID, fileId);
   } catch (error) {
     // A missing file or a file we may not delete must not block the cascade.
-    console.warn("[cascade] Could not delete image file", fileId, error);
+    console.warn("[cascade] Could not delete image file", fileId, safeErrorSummary(error));
   }
 }
 

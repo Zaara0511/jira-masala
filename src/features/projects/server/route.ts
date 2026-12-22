@@ -34,7 +34,7 @@ import {
 } from "@/lib/rbac";
 import { deleteProjectCascade } from "@/lib/server/cascade";
 import { getDocumentOrNull, getUserSummaries, listAllDocuments } from "@/lib/server/documents";
-import { ApiError, badRequest, notFound } from "@/lib/server/errors";
+import { ApiError, badRequest, notFound, safeErrorSummary } from "@/lib/server/errors";
 import { resolveImageField } from "@/lib/server/uploads";
 
 import { createProjectSchema, updateProjectSchema } from "../schemas";
@@ -89,7 +89,7 @@ const app = new Hono()
       // admins already do, implicitly.)
       if (access.role === WorkspaceRole.MEMBER) {
         await setProjectRole(databases, project, access.member, ProjectRole.ADMIN).catch((error) => {
-          console.warn("[rbac] Could not record the creator as project admin:", error instanceof Error ? error.message : error);
+          console.warn("[rbac] Could not record the creator as project admin:", safeErrorSummary(error));
         });
       }
 

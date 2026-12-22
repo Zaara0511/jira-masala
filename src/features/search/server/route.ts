@@ -10,6 +10,7 @@ import { Task } from "@/features/tasks/types";
 import { Project } from "@/features/projects/types";
 import { Comment } from "@/features/comments/types";
 import { SearchResult } from "../types";
+import { safeErrorSummary, isKeyPermissionError } from "@/lib/server/errors";
 
 const app = new Hono()
   .get(
@@ -75,7 +76,8 @@ const app = new Hono()
           });
         }
       } catch (err) {
-        console.error("Search error:", err);
+        if (isKeyPermissionError(err)) throw err;
+        console.error("Search error:", safeErrorSummary(err));
       }
 
       return c.json({ data: results });

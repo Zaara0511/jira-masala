@@ -4,6 +4,7 @@ import type { Project } from "@/features/projects/types";
 import { loadAccess } from "@/lib/server/authz";
 import { getDocumentOrNull } from "@/lib/server/documents";
 import { NotificationType } from "../types";
+import { safeErrorSummary } from "@/lib/server/errors";
 
 /**
  * G7: may this user receive a notification about this workspace (and
@@ -90,7 +91,7 @@ export async function createNotification({
   } catch (error) {
     // A notification is a side effect: failing to create one must not fail
     // (and invite a retry of) the story or comment that was already saved.
-    console.error("Failed to create notification", error);
+    console.error("Failed to create notification", safeErrorSummary(error));
     return null;
   }
 }
