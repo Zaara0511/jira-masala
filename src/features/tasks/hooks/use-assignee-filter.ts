@@ -44,3 +44,13 @@ export function useAssigneeFilter(defaultToMine = false) {
 
   return { queryAssigneeId, ready, selectValue, setAssignee, isFiltered, myId };
 }
+
+/**
+ * Whether any filter differs from the page's default (QA-10, QA-16): status,
+ * assignee, project (where shown), due date, estimate or priority.
+ */
+export function useAnyTaskFilter(defaultToMine = false, hideProjectFilter = false) {
+  const [{ status, projectId, dueDate, weight, priority }] = useTaskFilters();
+  const { isFiltered: assigneeFiltered } = useAssigneeFilter(defaultToMine);
+  return !!status || assigneeFiltered || (!hideProjectFilter && !!projectId) || !!dueDate || !!weight || !!priority;
+}

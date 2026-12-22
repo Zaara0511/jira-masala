@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ThemeArt } from "@/components/themes/theme-art";
+import { PlusIcon } from "lucide-react";
 
 export interface ServerPagination {
   /** Zero-based page index. */
@@ -38,6 +39,10 @@ interface DataTableProps<TData, TValue> {
   onSortingChange: (sorting: SortingState) => void
   /** Shown while the next page is loading (the previous page stays visible). */
   isFetching?: boolean
+  /** Whether any filter is on, for the empty message (QA-16). */
+  isFiltered?: boolean
+  /** Offered in the empty state when the user may create stories. */
+  onCreate?: () => void
 }
 
 /**
@@ -54,6 +59,8 @@ export function DataTable<TData, TValue>({
   sorting,
   onSortingChange,
   isFetching = false,
+  isFiltered = false,
+  onCreate,
 }: DataTableProps<TData, TValue>) {
   const pageCount = Math.max(1, Math.ceil(pagination.total / pagination.pageSize))
 
@@ -114,7 +121,19 @@ export function DataTable<TData, TValue>({
                   {/* Pinned to the visible part of a wide, scrolled table, so phones see it too. */}
                   <div className="sticky left-0 w-full max-w-[calc(100vw-5rem)] text-center">
                     <ThemeArt slot="empty" />
-                    No stories match these filters.
+                    {isFiltered ? (
+                      "No stories match these filters."
+                    ) : (
+                      <span className="flex flex-col items-center gap-2">
+                        No stories yet.
+                        {onCreate && (
+                          <Button size="sm" onClick={onCreate}>
+                            <PlusIcon className="mr-1 size-4" aria-hidden />
+                            Create a story
+                          </Button>
+                        )}
+                      </span>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

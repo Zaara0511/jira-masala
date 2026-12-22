@@ -338,4 +338,30 @@ test.describe("QA bugs", () => {
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByPlaceholder("Search stories, projects, comments...")).toBeVisible();
   });
+
+  test("16. the empty table says 'No stories yet' unless a filter is on, with a create button when allowed", async ({ page, context, emulator }) => {
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    const table = page.getByRole("table");
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await expect(table.getByText("No stories yet.")).toBeVisible();
+    await expect(table.getByText("No stories match these filters.")).toHaveCount(0);
+    await table.getByRole("button", { name: "Create a story" }).click();
+    await expect(page.getByRole("dialog", { name: "Create a story" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Open story", status: "TODO" });
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table&status=DONE`);
+    await expect(table.getByText("No stories match these filters.")).toBeVisible();
+    await expect(table.getByRole("button", { name: "Create a story" })).toHaveCount(0);
+
+    // A viewer gets the message without the button.
+    const viewer = await emulator.user("Vic");
+    await emulator.insert("members", { workspaceId: workspace.$id, userId: viewer.$id, role: "VIEWER" });
+    const empty = await emulator.project(workspace.$id, "Empty project");
+    await context.clearCookies();
+    await signIn(context, emulator, viewer.$id);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${empty.$id}?task-view=table`);
+    await expect(table.getByText("No stories yet.")).toBeVisible();
+    await expect(table.getByRole("button", { name: "Create a story" })).toHaveCount(0);
+  });
 });

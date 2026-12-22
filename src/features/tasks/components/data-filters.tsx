@@ -18,7 +18,7 @@ import {
 
 import { TaskPriority, TaskStatus } from "../types";
 import { useTaskFilters } from "../hooks/use-task-filters";
-import { EVERYONE, useAssigneeFilter } from "../hooks/use-assignee-filter";
+import { EVERYONE, useAnyTaskFilter, useAssigneeFilter } from "../hooks/use-assignee-filter";
 
 interface DataFiltersProps {
   hideProjectFilter?: boolean;
@@ -71,8 +71,7 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
 
   // QA-10: one place to see and reset every filter (the assignee goes back to
   // the page's default: me on My Stories, everyone elsewhere).
-  const anyFilter =
-    !!status || assignee.isFiltered || (!hideProjectFilter && !!projectId) || !!dueDate || !!weight || !!priority;
+  const anyFilter = useAnyTaskFilter(defaultToMine, hideProjectFilter);
   const clearAll = () =>
     setFilters({ status: null, assigneeId: null, projectId: hideProjectFilter ? projectId : null, dueDate: null, weight: null, priority: null });
 

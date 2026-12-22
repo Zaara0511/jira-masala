@@ -36,7 +36,7 @@ import { useTaskFilters } from "../hooks/use-task-filters";
 import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 import { useCanCreateStories } from "../hooks/use-can-create-stories";
 import { useMoveTask, type MoveTaskInput } from "../api/use-move-task";
-import { useAssigneeFilter } from "../hooks/use-assignee-filter";
+import { useAnyTaskFilter, useAssigneeFilter } from "../hooks/use-assignee-filter";
 
 const VIEW_STORAGE_KEY = "jm-task-view";
 const VIEWS = ["table", "kanban", "calendar"];
@@ -49,6 +49,7 @@ interface TaskViewSwitcherProps {
 
 export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: TaskViewSwitcherProps) => {
   const { queryAssigneeId: assigneeId, ready: assigneeReady } = useAssigneeFilter(defaultToMine);
+  const isFiltered = useAnyTaskFilter(defaultToMine, hideProjectFilter);
   const [{
     status,
     projectId,
@@ -205,6 +206,8 @@ export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: T
                 columns={columns}
                 data={tablePage.data?.documents ?? []}
                 isFetching={tablePage.isFetching}
+                isFiltered={isFiltered}
+                onCreate={canCreate ? () => open() : undefined}
                 sorting={sorting}
                 onSortingChange={onSortingChange}
                 pagination={{
