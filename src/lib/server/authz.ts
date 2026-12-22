@@ -18,10 +18,10 @@ import {
   type ProjectPermission,
   type ProjectRole,
   type WorkspacePermission,
-  type WorkspaceRole,
+  WorkspaceRole,
 } from "@/lib/rbac";
 
-import { deleteAllDocuments, getDocumentOrNull, listAllDocuments } from "./documents";
+import { deleteAllDocuments, getDocumentOrNull, listAllDocuments, MAX_QUERY_VALUES } from "./documents";
 import { forbidden, notFound } from "./errors";
 
 /**
@@ -166,6 +166,33 @@ export async function visibleProjects(databases: Databases, access: AccessContex
 export async function hiddenProjectIds(databases: Databases, access: AccessContext): Promise<Set<string>> {
   const projects = await listAllDocuments<Project>(databases, PROJECTS_ID, [Query.equal("workspaceId", access.workspaceId)]);
   return new Set(projects.filter((p) => access.projectRole(p) === null).map((p) => p.$id));
+}
+
+/** Owners and admins see every project, including the history of deleted ones. */
+export const seesAllProjects = (access: AccessContext) =>
+  access.role === WorkspaceRole.OWNER || access.role === WorkspaceRole.ADMIN;
+
+/**
+ * Queries that keep only documents whose `attribute` (a project ID) is a
+ * project the caller can see now, or that have no project at all (genuine
+ * workspace events). Projects that no longer exist are excluded, so the
+ * history of a deleted private project never reaches people who could not
+ * see it. Owners and admins get no restriction.
+ *
+ * A positive filter (rather than one `notEqual` per hidden project) keeps
+ * pagination and totals exact, keeps rows with no project (SQL `!=` drops
+ * NULLs), and respects Appwrite's 100-values-per-query limit by chunking.
+ */
+export async function projectScopeQueries(databases: Databases, access: AccessContext, attribute = "projectId"): Promise<string[]> {
+  if (seesAllProjects(access)) return [];
+  const projects = await listAllDocuments<Project>(databases, PROJECTS_ID, [Query.equal("workspaceId", access.workspaceId)]);
+  const visible = projects.filter((p) => access.projectRole(p) !== null).map((p) => p.$id);
+  if (visible.length === 0) return [Query.isNull(attribute)];
+  const chunks: string[] = [];
+  for (let i = 0; i < visible.length; i += MAX_QUERY_VALUES) {
+    chunks.push(Query.equal(attribute, visible.slice(i, i + MAX_QUERY_VALUES)));
+  }
+  return [Query.or([Query.isNull(attribute), ...chunks])];
 }
 
 /**

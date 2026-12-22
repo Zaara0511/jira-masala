@@ -69,3 +69,49 @@ describe("G1: editing and deleting comments needs access to the comment's projec
     expect(del.status).toBe(200);
   });
 });
+
+describe("G2: notifications follow current access", () => {
+  const notify = (w: ReturnType<typeof world>, recipientId: string, projectId: string | null, title: string) =>
+    emulator.insert("notifications", {
+      recipientId, workspaceId: w.ws, actorId: w.owner.user.$id, actorName: "Olivia",
+      ...(projectId ? { projectId } : {}),
+      type: "TASK_ASSIGNED", title, message: title, entityType: "task", entityId: "x", entityName: title, isRead: false,
+    });
+
+  it("hides notifications from a private project the recipient lost access to, keeps the rest", async () => {
+    const w = world();
+    notify(w, w.pat.user.$id, w.S.$id, "secret project note");
+    notify(w, w.pat.user.$id, w.P.$id, "public project note");
+    notify(w, w.pat.user.$id, null, "workspace note");
+
+    const before = await call(`/api/notifications?workspaceId=${w.ws}`, { session: w.pat.session });
+    expect(before.body.data.documents.map((n: { title: string }) => n.title).sort()).toEqual(["public project note", "secret project note", "workspace note"]);
+
+    w.revoke(w.S, w.patM);
+    const after = await call(`/api/notifications?workspaceId=${w.ws}`, { session: w.pat.session });
+    expect(after.status).toBe(200);
+    expect(after.body.data.documents.map((n: { title: string }) => n.title).sort()).toEqual(["public project note", "workspace note"]);
+    expect(after.body.data.total).toBe(2);
+  });
+
+  it("a removed member cannot list or mark notifications in that workspace", async () => {
+    const w = world();
+    const n = notify(w, w.mia.user.$id, w.P.$id, "hello");
+    emulator.collection("members").delete(w.miaM.$id);
+
+    expect((await call(`/api/notifications?workspaceId=${w.ws}`, { session: w.mia.session })).status).toBe(403);
+    expect((await call(`/api/notifications/${n.$id}/read`, { method: "POST", session: w.mia.session })).status).toBe(403);
+    expect((await call(`/api/notifications/read-all`, { method: "POST", session: w.mia.session, json: { workspaceId: w.ws } })).status).toBe(403);
+    expect(emulator.all("notifications")[0].isRead).toBe(false);
+  });
+
+  it("stays exact with more than 100 visible projects (query values are chunked)", async () => {
+    const w = world();
+    const many = Array.from({ length: 130 }, (_, i) => seedProject(w.ws, `P${i}`));
+    notify(w, w.mia.user.$id, many[125].$id, "late project");
+    notify(w, w.mia.user.$id, w.S.$id, "secret");
+    const res = await call(`/api/notifications?workspaceId=${w.ws}`, { session: w.mia.session });
+    expect(res.status).toBe(200);
+    expect(res.body.data.documents.map((n: { title: string }) => n.title)).toEqual(["late project"]);
+  });
+});

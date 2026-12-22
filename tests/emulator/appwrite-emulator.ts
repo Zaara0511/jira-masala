@@ -111,7 +111,13 @@ const matches = (doc: Doc, q: ParsedQuery): boolean => {
     case "equal":
       return values.some((v) => compare(value, v) === 0);
     case "notEqual":
+      // SQL semantics, as in Appwrite: a NULL attribute never matches `!=`.
+      if (raw === undefined || raw === null) return false;
       return values.every((v) => compare(value, v) !== 0);
+    case "or":
+      return (q.values as ParsedQuery[]).some((sub) => matches(doc, sub));
+    case "and":
+      return (q.values as ParsedQuery[]).every((sub) => matches(doc, sub));
     case "lessThan":
       return value !== undefined && value !== null && compare(value, values[0]) < 0;
     case "lessThanEqual":
@@ -155,7 +161,27 @@ const FILTER_METHODS = new Set([
   "isNotNull",
   "contains",
   "search",
+  "or",
+  "and",
 ]);
+
+/** Appwrite's query validation, applied recursively to or()/and() groups. */
+const validateQuery = (q: ParsedQuery) => {
+  if (q.method === "or" || q.method === "and") {
+    const subs = (q.values ?? []) as ParsedQuery[];
+    if (subs.length < 2) {
+      throw new EmulatorError(400, "general_query_invalid", `Invalid query: ${q.method} queries require at least two queries`);
+    }
+    subs.forEach(validateQuery);
+    return;
+  }
+  if ((q.values?.length ?? 0) > MAX_QUERY_VALUES) {
+    throw new EmulatorError(400, "general_query_invalid", `Invalid query: Query on attribute has greater than ${MAX_QUERY_VALUES} values: ${q.attribute}`);
+  }
+  if (q.method === "notEqual" && (q.values?.length ?? 0) !== 1) {
+    throw new EmulatorError(400, "general_query_invalid", "Invalid query: NotEqual queries require exactly one value.");
+  }
+};
 
 export class AppwriteEmulator {
   collections = new Map<string, Map<string, Doc>>();
@@ -505,9 +531,7 @@ export class AppwriteEmulator {
     const orders: Array<{ attribute: string; dir: 1 | -1 }> = [];
 
     for (const q of queries) {
-      if ((q.values?.length ?? 0) > MAX_QUERY_VALUES) {
-        throw new EmulatorError(400, "general_query_invalid", `Invalid query: Query on attribute has greater than ${MAX_QUERY_VALUES} values: ${q.attribute}`);
-      }
+      validateQuery(q);
       if (FILTER_METHODS.has(q.method) && q.method !== "isNull" && q.method !== "isNotNull" && (q.values?.length ?? 0) === 0) {
         throw new EmulatorError(400, "general_query_invalid", `Invalid query: ${q.method} queries require at least one value.`);
       }
