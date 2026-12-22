@@ -585,6 +585,11 @@ const app = new Hono()
       const updatePayload: Record<string, unknown> = {};
       if (name !== undefined) updatePayload.name = name;
       if (status !== undefined) updatePayload.status = status;
+      // A real status change moves the story to another column: place it last
+      // there, so it never shares a position. Same status: position unchanged.
+      if (status !== undefined && status !== existingTask.status) {
+        updatePayload.position = await positionForNewStory(databases, existingTask.workspaceId, status);
+      }
       if (projectId !== undefined) updatePayload.projectId = projectId;
       if (dueDate !== undefined) updatePayload.dueDate = dueDate;
       if (assigneeId !== undefined) updatePayload.assigneeId = assigneeId;
