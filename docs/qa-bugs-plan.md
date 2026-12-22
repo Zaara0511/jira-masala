@@ -36,13 +36,13 @@ Re-read this file if the chat is compacted. Tick bugs off as they are fixed.
 Leave duplicate project names alone.
 
 ## Final checks
-- [ ] Production build and full E2E suite.
-- [ ] Real browser: drag cards with a filter on, refresh, check order.
-- [ ] Changed screens in Original light/dark and all four themes at 375 and 1440 px; no text crosses a box border.
-- [ ] Keyboard only: mentions, filters, date picker.
-- [ ] Browser console: no new errors or warnings.
-- [ ] Measure Home, Kanban, My Stories load times on the production build (report only).
-- [ ] Restart the local app with demo data.
+- [x] Production build and full E2E suite.
+- [x] Real browser: drag cards with a filter on, refresh, check order.
+- [x] Changed screens in Original light/dark and all four themes at 375 and 1440 px; no text crosses a box border.
+- [x] Keyboard only: mentions, filters, date picker.
+- [x] Browser console: no new errors or warnings.
+- [x] Measure Home, Kanban, My Stories load times on the production build (report only).
+- [x] Restart the local app with demo data.
 
 ## Final report
 1. Table: bug, confirmed cause, fix, test. 2. Real results of every check. 3. Unverified items or wrong causes. 4. A 5-minute click-through checklist.
@@ -51,3 +51,4 @@ Leave duplicate project names alone.
 - 2026-12-22: Bugs 1–8 fixed with regression tests (each shown failing on the old code). Bug 4: a hidden card can sit between visible neighbours, so the server now places moves (POST /api/tasks/:id/move). Bug 6: filter changes also push a history entry so Back undoes them.
 - 2026-12-22: Part 2 (bugs 7–13) fixed with regression tests. Bug 12 also made the create form's selects controlled, which Bug 13's auto-fill needs to show its values.
 - 2026-12-22: Part 3 (bugs 14–17) fixed with regression tests. Old activity/notification entries are reworded on display (formatActivityText); the Activity category 'tasks' shows as 'stories'.
+- 2026-12-22: Final checks done: build OK; E2E 114/114; real-browser drag with a filter OK; 96 theme screens, 0 overflow issues; keyboard tests 9–11 pass; no new console errors (only the known 400s on `/` and the Permissions-Policy notice); load times Home ~2.9 s, Kanban ~3.6 s, My Stories ~2.8 s (local emulator).
