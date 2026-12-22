@@ -182,3 +182,61 @@ describe("G4: activity without a project", () => {
     expect(asMia.body.data.documents.some((a: { description?: string }) => a.description?.startsWith("Reordered"))).toBe(false);
   });
 });
+
+describe("G5: activity of deleted and hidden projects", () => {
+  const act = (w: ReturnType<typeof world>, projectId: string | null, description: string) =>
+    emulator.insert("activities", {
+      workspaceId: w.ws, ...(projectId ? { projectId } : {}),
+      userId: w.owner.user.$id, userName: "Olivia", eventCategory: "TASKS", action: "UPDATED", entityType: "task", description,
+    });
+  const list = async (session: string, w: ReturnType<typeof world>, extra = "") => {
+    const res = await call(`/api/activities?workspaceId=${w.ws}${extra}`, { session });
+    expect(res.status).toBe(200);
+    return res.body.data as { total: number; documents: Array<{ description: string }> };
+  };
+
+  it("after a private project is deleted, its history is shown only to owners and admins", async () => {
+    const w = world();
+    act(w, w.S.$id, "secret work");
+    act(w, w.P.$id, "public work");
+    act(w, null, "workspace renamed");
+    expect((await call(`/api/projects/${w.S.$id}`, { method: "DELETE", session: w.owner.session })).status).toBe(200);
+
+    const mia = await list(w.mia.session, w);
+    const miaSeen = mia.documents.map((a) => a.description);
+    expect(miaSeen).toEqual(expect.arrayContaining(["public work", "workspace renamed"]));
+    expect(miaSeen).not.toContain("secret work");
+    expect(miaSeen).not.toContain("Project deleted"); // recorded against the deleted project
+    expect(mia.total).toBe(mia.documents.length);
+
+    // Pat had access while the project existed; it is gone now, so Pat is treated like Mia.
+    expect((await list(w.pat.session, w)).documents.map((a) => a.description)).not.toContain("secret work");
+
+    const owner = await list(w.owner.session, w);
+    expect(owner.documents.map((a) => a.description)).toEqual(expect.arrayContaining(["secret work", "Project deleted", "public work", "workspace renamed"]));
+  });
+
+  it("keeps workspace events visible while a hidden private project exists", async () => {
+    const w = world();
+    act(w, w.S.$id, "secret work");
+    act(w, null, "member joined");
+    const mia = await list(w.mia.session, w);
+    expect(mia.documents.map((a) => a.description)).toEqual(["member joined"]);
+    expect(mia.total).toBe(1);
+  });
+
+  it("keeps totals and pages exact with more than 100 visible projects", async () => {
+    const w = world();
+    const many = Array.from({ length: 120 }, (_, i) => seedProject(w.ws, `P${i}`));
+    for (let i = 0; i < 120; i += 1) act(w, many[i].$id, `work ${i}`);
+    for (let i = 0; i < 7; i += 1) act(w, w.S.$id, `secret ${i}`);
+    act(w, null, "workspace event");
+
+    const page1 = await list(w.mia.session, w, "&limit=50&offset=0");
+    const page3 = await list(w.mia.session, w, "&limit=50&offset=100");
+    expect(page1.total).toBe(121);
+    expect(page1.documents).toHaveLength(50);
+    expect(page3.documents).toHaveLength(21);
+    expect([...page1.documents, ...page3.documents].some((a) => a.description.startsWith("secret"))).toBe(false);
+  });
+});

@@ -4,7 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { hiddenProjectIds, loadAccess, projectScopeQueries, requireWorkspacePermission } from "@/lib/server/authz";
 import { notFound } from "@/lib/server/errors";
 import { WorkspacePermission } from "@/lib/rbac";
 import { DATABASE_ID, ACTIVITIES_ID } from "@/config";
@@ -53,8 +53,10 @@ const app = new Hono()
       ];
 
       if (projectId) queries.push(Query.equal("projectId", projectId));
-      // Activity from private projects the caller cannot see is not listed.
-      for (const id of Array.from(hidden)) queries.push(Query.notEqual("projectId", id));
+      // G5: only activity from projects the caller can see now, plus genuine
+      // workspace events (no project). History of deleted projects is shown
+      // to owners and admins only. A positive filter keeps totals exact.
+      queries.push(...(await projectScopeQueries(databases, access)));
       if (userId) queries.push(Query.equal("userId", userId));
       if (eventCategory) queries.push(Query.equal("eventCategory", eventCategory));
       if (action) queries.push(Query.equal("action", action));
