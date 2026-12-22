@@ -225,6 +225,50 @@ export function changeMetadata(before: Task, after: Task) {
   return meta;
 }
 
+/** Backlog, Todo, In Progress, In Review, Done: the order of the workflow (and of the board). */
+const STATUS_WORKFLOW_ORDER: TaskStatus[] = [
+  TaskStatus.BACKLOG,
+  TaskStatus.TODO,
+  TaskStatus.IN_PROGRESS,
+  TaskStatus.IN_REVIEW,
+  TaskStatus.DONE,
+];
+
+/**
+ * One page of stories sorted by status in workflow order (or its reverse),
+ * correct across pages: count each status, then read only the slice of each
+ * status group that falls on this page. Within a status, the stable id order.
+ */
+async function listPageInStatusOrder(databases: Databases, filters: string[], order: "asc" | "desc", limit: number, offset: number) {
+  const statuses = order === "asc" ? STATUS_WORKFLOW_ORDER : [...STATUS_WORKFLOW_ORDER].reverse();
+  const counts = await Promise.all(
+    statuses.map(async (status) =>
+      (await databases.listDocuments<Task>(DATABASE_ID, TASKS_ID, [...filters, Query.equal("status", status), Query.limit(1)])).total,
+    ),
+  );
+  const documents: Task[] = [];
+  let skip = offset;
+  let remaining = limit;
+  for (let i = 0; i < statuses.length && remaining > 0; i += 1) {
+    if (skip >= counts[i]) {
+      skip -= counts[i];
+      continue;
+    }
+    const take = Math.min(remaining, counts[i] - skip);
+    const slice = await databases.listDocuments<Task>(DATABASE_ID, TASKS_ID, [
+      ...filters,
+      Query.equal("status", statuses[i]),
+      Query.orderAsc("$id"),
+      Query.limit(take),
+      Query.offset(skip),
+    ]);
+    documents.push(...slice.documents);
+    remaining -= take;
+    skip = 0;
+  }
+  return { documents, total: counts.reduce((a, b) => a + b, 0) };
+}
+
 /** Apply position changes from planPosition (renumbering), a few at a time. */
 async function applyPositions(databases: Databases, changes: Positioned[]) {
   for (let i = 0; i < changes.length; i += 20) {
@@ -331,7 +375,12 @@ const app = new Hono()
       let total: number;
       let truncated = false;
 
-      if (params.limit !== undefined) {
+      if (params.limit !== undefined && params.sort === "status") {
+        // QA-7: workflow order across pages (Appwrite would sort the stored text alphabetically).
+        const page = await listPageInStatusOrder(databases, filters, params.order === "asc" ? "asc" : "desc", params.limit, params.offset ?? 0);
+        documents = page.documents;
+        total = page.total;
+      } else if (params.limit !== undefined) {
         // Server-side page: only `limit` documents are read.
         const page = await databases.listDocuments<Task>(DATABASE_ID, TASKS_ID, [
           ...filters,

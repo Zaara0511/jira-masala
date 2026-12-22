@@ -120,3 +120,30 @@ describe("4. moving a card places it against the whole column", () => {
     expect(emulator.all("tasks").find((t) => t.$id === a.$id)?.status).toBe("TODO");
   });
 });
+
+describe("7. sorting by status follows the workflow, across pages", () => {
+  it("Backlog, Todo, In Progress, In Review, Done (and the reverse), page by page", async () => {
+    const w = board();
+    const statuses = ["DONE", "TODO", "IN_REVIEW", "BACKLOG", "IN_PROGRESS"];
+    for (let i = 0; i < 12; i += 1) {
+      seedTask({ workspaceId: w.ws, projectId: w.P.$id, assigneeId: w.miaM.$id, name: `S${i}`, status: statuses[i % 5] });
+    }
+    const readAll = async (order: string) => {
+      const seen: string[] = [];
+      for (let offset = 0; offset < 15; offset += 5) {
+        const res = await call(`/api/tasks?workspaceId=${w.ws}&sort=status&order=${order}&limit=5&offset=${offset}`, { session: w.owner.session });
+        expect(res.status).toBe(200);
+        expect(res.body.data.total).toBe(12);
+        seen.push(...res.body.data.documents.map((t: { status: string }) => t.status));
+      }
+      return seen;
+    };
+    const workflow = ["BACKLOG", "TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
+    const asc = await readAll("asc");
+    expect(asc).toHaveLength(12);
+    expect(asc).toEqual([...asc].sort((a, b) => workflow.indexOf(a) - workflow.indexOf(b)));
+    const desc = await readAll("desc");
+    expect(desc).toEqual([...desc].sort((a, b) => workflow.indexOf(b) - workflow.indexOf(a)));
+    expect(new Set(desc).size).toBe(5);
+  });
+});
