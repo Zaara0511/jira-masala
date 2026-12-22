@@ -21,6 +21,7 @@ import { PageLoader } from "@/components/page-loader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { countBlockedInProject } from "@/lib/dependency-counts";
 
 const TABS = ["stories", "health", "dependencies"] as const;
 type Tab = (typeof TABS)[number];
@@ -92,7 +93,7 @@ function ProjectSummary({ workspaceId, projectId, onOpen }: { workspaceId: strin
   if (!health.data) return null;
 
   const h = health.data;
-  const blocked = graph.data?.nodes.filter((n) => n.blocked).length ?? 0;
+  const blocked = countBlockedInProject(graph.data?.nodes ?? []);
   const top = bottlenecks.data?.bottlenecks[0];
   const tone =
     h.healthStatus === "HEALTHY" || h.healthStatus === "GOOD"

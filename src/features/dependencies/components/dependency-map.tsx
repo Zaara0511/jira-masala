@@ -7,6 +7,7 @@ import { EmptyState, InlineError } from "@/components/inline-state";
 import { SectionCard } from "@/components/section-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, snakeCaseToTitleCase } from "@/lib/utils";
+import { countBlockedInProject } from "@/lib/dependency-counts";
 
 import { useGetDependencyGraph, type DependencyGraphResponse } from "../api/use-dependencies";
 
@@ -55,7 +56,7 @@ function Layers({ data, workspaceId }: { data: DependencyGraphResponse; workspac
   const layers = Array.from({ length: maxLayer + 1 }, (_, i) =>
     data.nodes.filter((n) => n.layer === i).sort((a, b) => Number(a.done) - Number(b.done) || a.name.localeCompare(b.name)),
   );
-  const blocked = data.nodes.filter((n) => n.blocked).length;
+  const blocked = countBlockedInProject(data.nodes);
 
   return (
     <div className="space-y-3">
