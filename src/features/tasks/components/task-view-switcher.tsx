@@ -31,12 +31,11 @@ const ViewLoading = () => (
 const DataKanban = dynamic(() => import("./data-kanban").then((m) => m.DataKanban), { ssr: false, loading: ViewLoading });
 const DataCalendar = dynamic(() => import("./data-calendar").then((m) => m.DataCalendar), { ssr: false, loading: ViewLoading });
 
-import { TaskStatus } from "../types";
 import { useGetTasks } from "../api/use-get-tasks";
 import { useTaskFilters } from "../hooks/use-task-filters";
 import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 import { useCanCreateStories } from "../hooks/use-can-create-stories";
-import { useBulkUpdateTasks } from "../api/use-bulk-update-tasks";
+import { useMoveTask, type MoveTaskInput } from "../api/use-move-task";
 
 const VIEW_STORAGE_KEY = "jm-task-view";
 const VIEWS = ["table", "kanban", "calendar"];
@@ -79,7 +78,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
   const { open } = useCreateTaskModal();
   const canCreate = useCanCreateStories(paramProjectId || null);
 
-  const { mutate: bulkUpdate } = useBulkUpdateTasks();
+  const { mutate: moveTask } = useMoveTask();
 
   const filters = {
     workspaceId,
@@ -144,13 +143,9 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
   };
 
 
-  const onKanbanChange = useCallback((
-    tasks: { $id: string; status: TaskStatus; position: number }[]
-  ) => {
-    bulkUpdate({
-      json: { tasks },
-    });
-  }, [bulkUpdate]);
+  const onKanbanMove = useCallback((move: MoveTaskInput, { rollback }: { rollback: () => void }) => {
+    moveTask(move, { onError: rollback });
+  }, [moveTask]);
 
   return (
     <Tabs
@@ -223,7 +218,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
               </p>
             )}
             <TabsContent value="kanban" className="mt-0">
-              <DataKanban onChange={onKanbanChange} data={tasks?.documents ?? []} />
+              <DataKanban onMove={onKanbanMove} data={tasks?.documents ?? []} />
             </TabsContent>  
             <TabsContent value="calendar" className="mt-0 h-full pb-4">
               <DataCalendar data={tasks?.documents ?? []} month={calendarMonth} onMonthChange={setCalendarMonth} />

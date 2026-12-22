@@ -21,8 +21,10 @@ import {
   getDocumentOrNull,
   getDocumentsByIds,
   getUserSummaries,
+  listAllDocuments,
   listDocumentsUpTo,
 } from "@/lib/server/documents";
+import { MAX_POSITION, MIN_POSITION, POSITION_STEP, planPosition, type Positioned } from "@/lib/positions";
 import { badRequest, conflict, isAppwriteConflict, notFound } from "@/lib/server/errors";
 import { toDateKey } from "@/lib/dates";
 import { deleteTaskCascade } from "@/lib/server/cascade";
@@ -223,6 +225,41 @@ export function changeMetadata(before: Task, after: Task) {
   return meta;
 }
 
+/** Apply position changes from planPosition (renumbering), a few at a time. */
+async function applyPositions(databases: Databases, changes: Positioned[]) {
+  for (let i = 0; i < changes.length; i += 20) {
+    await Promise.all(
+      changes.slice(i, i + 20).map((c) => databases.updateDocument(DATABASE_ID, TASKS_ID, c.$id, { position: c.position })),
+    );
+  }
+}
+
+/** Every story in a Kanban column (workspace + status), including ones hidden from the caller. Positions only; never returned. */
+async function listColumn(databases: Databases, workspaceId: string, status: TaskStatus, exceptId?: string): Promise<Positioned[]> {
+  const docs = await listAllDocuments<Task>(databases, TASKS_ID, [
+    Query.equal("workspaceId", workspaceId),
+    Query.equal("status", status),
+    ...(exceptId ? [Query.notEqual("$id", exceptId)] : []),
+  ]);
+  return docs.map((d) => ({ $id: d.$id, position: d.position }));
+}
+
+/** The position for a new story: after the highest card of its column; renumbers if the column is full. */
+async function positionForNewStory(databases: Databases, workspaceId: string, status: TaskStatus): Promise<number> {
+  const top = await databases.listDocuments<Task>(DATABASE_ID, TASKS_ID, [
+    Query.equal("workspaceId", workspaceId),
+    Query.equal("status", status),
+    Query.orderDesc("position"),
+    Query.limit(1),
+  ]);
+  const highest = top.documents[0]?.position;
+  if (highest === undefined) return MIN_POSITION;
+  if (highest + POSITION_STEP <= MAX_POSITION) return Math.max(highest + POSITION_STEP, MIN_POSITION);
+  const plan = planPosition(await listColumn(databases, workspaceId, status), "__new__");
+  await applyPositions(databases, plan.renumber);
+  return plan.position;
+}
+
 const app = new Hono()
   .delete(
     "/:taskId",
@@ -365,21 +402,9 @@ const app = new Hono()
       }
       const assigneeMember = await requireAssignableMember(databases, access, targetProject, assigneeId);
 
-      const highestPositionTask = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("status", status),
-          Query.equal("workspaceId", workspaceId),
-          Query.orderAsc("position"),
-          Query.limit(1),
-        ],
-      );
-
-      const newPosition =
-        highestPositionTask.documents.length > 0
-          ? highestPositionTask.documents[0].position + 1000
-          : 1000;
+      // QA-3: a new story goes after the highest card of its column (it used
+      // orderAsc, i.e. the lowest, so new stories shared a position).
+      const newPosition = await positionForNewStory(databases, workspaceId, status);
 
       const documentPayload: Record<string, unknown> = {
         name,
@@ -697,6 +722,85 @@ const app = new Hono()
       }
 
       return c.json({ data: updatedTasks });
+    }
+  )
+  // QA-4/5: move one card. The client names the visible cards it was dropped
+  // between; the server places it against the whole column (cards hidden by
+  // filters or private projects included) and renumbers only when there is
+  // no room, so positions never repeat. Only the moved story is returned.
+  .post(
+    "/:taskId/move",
+    sessionMiddleware,
+    zValidator(
+      "json",
+      z.object({
+        status: z.nativeEnum(TaskStatus),
+        afterId: z.string().min(1).nullish(),
+        beforeId: z.string().min(1).nullish(),
+      })
+    ),
+    async (c) => {
+      const databases = c.get("databases");
+      const user = c.get("user");
+      const { taskId } = c.req.param();
+      const { status, afterId, beforeId } = c.req.valid("json");
+
+      // Same checks as bulk-update: the story must be visible and movable by the caller.
+      const { task, project, access } = await loadTaskAccess(databases, taskId, user.$id);
+      requireProjectPermission(access, project, ProjectPermission.CHANGE_STATUS, "You cannot move stories in this project");
+
+      // Neighbours must be stories the caller can see in this workspace;
+      // anything else is "not found", so hidden stories are never confirmed.
+      const anchorIds = Array.from(new Set([afterId, beforeId].filter((id): id is string => !!id && id !== taskId)));
+      const anchors = await getDocumentsByIds<Task>(databases, TASKS_ID, anchorIds);
+      if (anchors.length !== anchorIds.length) throw notFound("Story not found");
+      const anchorProjects = new Map(
+        (await getDocumentsByIds<Project>(databases, PROJECTS_ID, anchors.map((a) => a.projectId))).map((p) => [p.$id, p]),
+      );
+      for (const a of anchors) {
+        const p = anchorProjects.get(a.projectId) ?? { $id: a.projectId, isPrivate: false };
+        if (a.workspaceId !== task.workspaceId || !access.projectRole(p)) throw notFound("Story not found");
+      }
+      // A neighbour that has meanwhile left this column (moved by someone else) is ignored.
+      const stillInColumn = (id?: string | null) => (id && anchors.find((a) => a.$id === id)?.status === status ? id : null);
+
+      const column = await listColumn(databases, task.workspaceId, status, taskId);
+      const plan = planPosition(column, taskId, { afterId: stillInColumn(afterId), beforeId: stillInColumn(beforeId) });
+      await applyPositions(databases, plan.renumber);
+      const updated = await databases.updateDocument<Task>(DATABASE_ID, TASKS_ID, taskId, { status, position: plan.position });
+
+      if (task.status !== status) {
+        await createActivity({
+          databases,
+          workspaceId: task.workspaceId,
+          projectId: task.projectId,
+          userId: user.$id,
+          userName: user.name,
+          userEmail: user.email,
+          eventCategory: EventCategory.TASKS,
+          action: EventAction.STATUS_CHANGED,
+          entityType: "task",
+          entityId: task.$id,
+          entityName: task.name,
+          description: `Status changed from ${task.status} to ${status}`,
+          metadata: JSON.stringify({ previousStatus: task.status, newStatus: status }),
+        });
+      } else {
+        await createActivity({
+          databases,
+          workspaceId: task.workspaceId,
+          projectId: task.projectId,
+          userId: user.$id,
+          userName: user.name,
+          userEmail: user.email,
+          eventCategory: EventCategory.TASKS,
+          action: EventAction.UPDATED,
+          entityType: "task",
+          description: "Reordered 1 task(s)",
+        });
+      }
+
+      return c.json({ data: updated });
     }
   )
 

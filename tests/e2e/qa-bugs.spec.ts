@@ -42,4 +42,56 @@ test.describe("QA bugs", () => {
     await expect(page).toHaveURL(/status=TODO/);
     await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
   });
+
+  test("4. moving a card with a filter on keeps a sensible order with no repeated positions", async ({ page, context, emulator }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    const mia = await emulator.user("Mia");
+    const miaM = await emulator.insert("members", { workspaceId: workspace.$id, userId: mia.$id, role: "MEMBER" });
+    const t = (name: string, assigneeId: string, position: number) =>
+      emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId, name, status: "TODO", position });
+    await t("A mia", miaM.$id, 1000);
+    await t("B alice", member.$id, 2000);
+    await t("C mia", miaM.$id, 3000);
+    await t("D alice", member.$id, 4000);
+
+    // Filter to Mia's cards (A, C) and move C above A with the keyboard.
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=kanban&assigneeId=${miaM.$id}`);
+    const todo = page.locator("[data-rfd-droppable-id=TODO]");
+    await expect(todo.locator("[data-rfd-draggable-id]")).toHaveCount(2);
+    await todo.locator("[data-rfd-drag-handle-draggable-id]").filter({ hasText: "C mia" }).focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Space");
+
+    // Wait for the save (C's position changes), then check that no position repeats.
+    const todoTasks = async () => (await emulator.all("tasks")).filter((x) => x.status === "TODO");
+    await expect.poll(async () => (await todoTasks()).find((x) => x.name === "C mia")?.position).not.toBe(3000);
+    const positions = (await todoTasks()).map((x) => Number(x.position));
+    expect(new Set(positions).size, `positions ${positions.join(", ")}`).toBe(4);
+
+    // Clear the filter and refresh: C, A, B, D.
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=kanban`);
+    await page.reload();
+    await expect(todo.locator("[data-story-card] p.text-sm")).toHaveText(["C mia", "A mia", "B alice", "D alice"]);
+  });
+
+  test("5. a move that fails to save puts the card back and says so", async ({ page, context, emulator }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Stay put", status: "TODO" });
+    await page.route("**/api/tasks/*/move", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Server unavailable" }) }));
+    await page.route("**/api/tasks/bulk-update", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Server unavailable" }) }));
+
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=kanban`);
+    await page.locator("[data-rfd-drag-handle-draggable-id]").filter({ hasText: "Stay put" }).focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Space");
+
+    await expect(page.getByText(/The card was put back/)).toBeVisible();
+    await expect(page.locator("[data-rfd-droppable-id=TODO]").getByText("Stay put")).toBeVisible();
+    await expect(page.locator("[data-rfd-droppable-id=IN_PROGRESS]").getByText("Stay put")).toHaveCount(0);
+    expect((await emulator.all("tasks")).find((x) => x.name === "Stay put")?.status).toBe("TODO");
+  });
 });
