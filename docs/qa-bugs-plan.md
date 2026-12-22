@@ -11,16 +11,16 @@ Re-read this file if the chat is compacted. Tick bugs off as they are fixed.
 - After each part: type check, lint, unit and API tests, then commit locally.
 
 ## Part 1: High priority
-- [ ] 1. Wrong blocked count: don't count `outsideProject` nodes (ProjectSummary in project client.tsx, dependency-map.tsx); still show them in the map. Done when: 1 blocked story shows 1 even when linked to a blocked story elsewhere.
-- [ ] 2. Calendar opens on the wrong month: start on the current month; keep the viewed month on refresh / filter change.
-- [ ] 3. New stories get duplicate positions: POST uses orderAsc("position"); use the highest; handle a column at the 1,000,000 limit. Done when: three new stories in one column get three different positions, in order.
-- [ ] 4. Kanban moves create duplicate positions: give only the moved card a position between visible neighbours; renumber only when there is no space, including hidden cards, safely on the server. Handle duplicates, empty columns, first/last place, 100 updates per request. Done when: move with a filter on, clear it, order makes sense, no repeated positions.
-- [ ] 5. Kanban moves may not save: compute next state and payload first, then update screen and save; on failure, put the card back and show a message.
-- [ ] 6. My Stories shows everyone's stories: default to my stories, clear "Everyone" choice; assignee filter shows the real selection; Refresh, Back, shared links and Home "View all" work. Done when: two members each see only their own by default.
+- [x] 1. Wrong blocked count: don't count `outsideProject` nodes (ProjectSummary in project client.tsx, dependency-map.tsx); still show them in the map. Done when: 1 blocked story shows 1 even when linked to a blocked story elsewhere.
+- [x] 2. Calendar opens on the wrong month: start on the current month; keep the viewed month on refresh / filter change.
+- [x] 3. New stories get duplicate positions: POST uses orderAsc("position"); use the highest; handle a column at the 1,000,000 limit. Done when: three new stories in one column get three different positions, in order.
+- [x] 4. Kanban moves create duplicate positions: give only the moved card a position between visible neighbours; renumber only when there is no space, including hidden cards, safely on the server. Handle duplicates, empty columns, first/last place, 100 updates per request. Done when: move with a filter on, clear it, order makes sense, no repeated positions.
+- [x] 5. Kanban moves may not save: compute next state and payload first, then update screen and save; on failure, put the card back and show a message.
+- [x] 6. My Stories shows everyone's stories: default to my stories, clear "Everyone" choice; assignee filter shows the real selection; Refresh, Back, shared links and Home "View all" work. Done when: two members each see only their own by default.
 
 ## Part 2: Medium priority
-- [ ] 7. Status sorting: Backlog, Todo, In Progress, In Review, Done (and reverse), correct across pages.
-- [ ] 8. Kanban "+": open the form with that column's status; the normal New button must not reuse an old status.
+- [x] 7. Status sorting: Backlog, Todo, In Progress, In Review, Done (and reverse), correct across pages.
+- [x] 8. Kanban "+": open the form with that column's status; the normal New button must not reuse an old status.
 - [ ] 9. Date picker: close after choosing, return focus to the button; a clear button on the due date filter only.
 - [ ] 10. Filters: "Clear filters" when any filter is on; status, assignee, project controlled and visibly reset; statuses in workflow order.
 - [ ] 11. Mentions: Up/Down, Enter/Tab select, Escape closes; Enter = new line when closed; highlight active person; screen-reader attributes.
@@ -48,3 +48,4 @@ Leave duplicate project names alone.
 1. Table: bug, confirmed cause, fix, test. 2. Real results of every check. 3. Unverified items or wrong causes. 4. A 5-minute click-through checklist.
 
 ## Progress log
+- 2026-12-22: Bugs 1–8 fixed with regression tests (each shown failing on the old code). Bug 4: a hidden card can sit between visible neighbours, so the server now places moves (POST /api/tasks/:id/move). Bug 6: filter changes also push a history entry so Back undoes them.

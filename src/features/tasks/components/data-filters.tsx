@@ -1,4 +1,4 @@
-import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, UserIcon } from "lucide-react";
+import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, UserIcon, XIcon } from "lucide-react";
 import { ESTIMATE_OPTIONS, PRIORITY_OPTIONS } from "@/lib/story-scales";
 
 import { useGetMembers } from "@/features/members/api/use-get-members";
@@ -6,6 +6,7 @@ import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { DatePicker } from "@/components/date-picker";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -68,16 +69,23 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
     setFilters({ weight: value === "all" ? null : value });
   };
 
+  // QA-10: one place to see and reset every filter (the assignee goes back to
+  // the page's default: me on My Stories, everyone elsewhere).
+  const anyFilter =
+    !!status || assignee.isFiltered || (!hideProjectFilter && !!projectId) || !!dueDate || !!weight || !!priority;
+  const clearAll = () =>
+    setFilters({ status: null, assigneeId: null, projectId: hideProjectFilter ? projectId : null, dueDate: null, weight: null, priority: null });
+
   if (isLoading) return null;
 
 
   return (
     <div className="flex flex-col lg:flex-row lg:flex-wrap gap-2">
       <Select
-        defaultValue={status ?? undefined}
+        value={status ?? "all"}
         onValueChange={(value) => onStatusChange(value)}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by status">
           <div className="flex items-center pr-2">
             <ListChecksIcon className="size-4 mr-2" />
             <SelectValue placeholder="All statuses" />
@@ -86,10 +94,11 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
         <SelectContent>
           <SelectItem value="all">All statuses</SelectItem>
           <SelectSeparator />
+          {/* Workflow order, as on the board (QA-10). */}
           <SelectItem value={TaskStatus.BACKLOG}>Backlog</SelectItem>
+          <SelectItem value={TaskStatus.TODO}>Todo</SelectItem>
           <SelectItem value={TaskStatus.IN_PROGRESS}>In Progress</SelectItem>
           <SelectItem value={TaskStatus.IN_REVIEW}>In Review</SelectItem>
-          <SelectItem value={TaskStatus.TODO}>Todo</SelectItem>
           <SelectItem value={TaskStatus.DONE}>Done</SelectItem>
         </SelectContent>
       </Select>
@@ -115,10 +124,10 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
       </Select>
       {!hideProjectFilter && (
         <Select
-          defaultValue={projectId ?? undefined}
+          value={projectId ?? "all"}
           onValueChange={(value) => onProjectChange(value)}
         >
-          <SelectTrigger className="w-full lg:w-auto h-8">
+          <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by project">
             <div className="flex items-center pr-2">
               <FolderIcon className="size-4 mr-2" />
               <SelectValue placeholder="All projects" />
@@ -181,7 +190,15 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
         onChange={(date) => {
           setFilters({ dueDate: date ? date.toISOString() : null })
         }}
+        onClear={() => setFilters({ dueDate: null })}
+        clearLabel="Clear due date filter"
       />
+      {anyFilter && (
+        <Button variant="ghost" size="sm" className="h-8 self-start lg:self-auto" onClick={clearAll}>
+          <XIcon className="size-4 mr-1" aria-hidden />
+          Clear filters
+        </Button>
+      )}
     </div>
   );
 };

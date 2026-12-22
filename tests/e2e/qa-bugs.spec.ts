@@ -158,4 +158,60 @@ test.describe("QA bugs", () => {
     await expect(dialog.getByRole("combobox").filter({ hasText: "Select status" })).toBeVisible();
     await expect(dialog.getByRole("combobox").filter({ hasText: "In Review" })).toHaveCount(0);
   });
+
+  test("9. the date picker closes after choosing, returns focus, and the due date filter can be cleared (keyboard only)", async ({ page, context, emulator }) => {
+    const { workspace } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/tasks?task-view=table`);
+    const dateButton = page.getByRole("button", { name: /Due date/ });
+    await dateButton.focus();
+    await page.keyboard.press("Enter");
+    const calendar = page.getByRole("dialog");
+    await expect(calendar.getByRole("grid")).toBeVisible();
+    await page.keyboard.press("Enter"); // the focused day (today)
+    await expect(calendar).toHaveCount(0);
+    await expect(page).toHaveURL(/dueDate=/);
+    const focused = page.locator(":focus");
+    await expect(focused).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(focused).not.toContainText("Due date");
+
+    const clear = page.getByRole("button", { name: "Clear due date filter" });
+    await expect(clear).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(clear).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).not.toHaveURL(/dueDate=/);
+    await expect(clear).toHaveCount(0);
+    await expect(page.locator(":focus")).toContainText("Due date");
+  });
+
+  test("10. Clear filters resets every filter visibly; statuses are listed in workflow order (keyboard only)", async ({ page, context, emulator }) => {
+    const { workspace, project } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+
+    const statusFilter = page.getByRole("combobox").filter({ hasText: "All statuses" }).first();
+    await statusFilter.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option")).toHaveText(["All statuses", "Backlog", "Todo", "In Progress", "In Review", "Done"]);
+    await expect(page.getByRole("option", { name: "All statuses" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Backlog" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Todo" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/status=TODO/);
+    await expect(page.getByRole("combobox").filter({ hasText: "Todo" })).toBeVisible();
+
+    const clear = page.getByRole("button", { name: "Clear filters" });
+    await expect(clear).toBeVisible();
+    await clear.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).not.toHaveURL(/status=/);
+    await expect(page.getByRole("combobox").filter({ hasText: "All statuses" })).toBeVisible();
+    await expect(clear).toHaveCount(0);
+
+    // A filter from a shared link shows in its control too.
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table&status=IN_REVIEW`);
+    await expect(page.getByRole("combobox").filter({ hasText: "In Review" })).toBeVisible();
+  });
 });
