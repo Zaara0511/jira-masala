@@ -11,7 +11,7 @@ import { computeTaskAnalytics } from "@/lib/analytics";
 import { getRequestTimeZone } from "@/lib/server/timezone";
 import { getMember } from "@/features/members/utils";
 
-import { generateInviteCode } from "@/lib/utils";
+import { generateInviteCode, inviteCodeMatches, withInviteCodeFor } from "@/lib/server/invite-code";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
 import { WorkspacePermission } from "@/lib/rbac";
@@ -37,9 +37,13 @@ const app = new Hono()
       return c.json({ data: { documents: [] as Workspace[], total: 0 } });
     }
 
+    // G6: the invite code only for members who can invite.
+    const memberByWorkspace = new Map(members.map((m) => [m.workspaceId, m]));
     const workspaces = (
       await getDocumentsByIds<Workspace>(databases, WORKSPACES_ID, members.map((m) => m.workspaceId))
-    ).sort((a, b) => b.$createdAt.localeCompare(a.$createdAt));
+    )
+      .sort((a, b) => b.$createdAt.localeCompare(a.$createdAt))
+      .map((w) => withInviteCodeFor(w, memberByWorkspace.get(w.$id)));
 
     return c.json({ data: { documents: workspaces, total: workspaces.length } });
   })
@@ -78,7 +82,7 @@ const app = new Hono()
       // Only members, or someone holding the current invite link, may see
       // a workspace's name: an ID alone reveals nothing (no IDOR).
       const isMember = !!(await getMember({ databases, workspaceId, userId: user.$id }));
-      if (!isMember && (!inviteCode || inviteCode !== workspace.inviteCode)) {
+      if (!isMember && !inviteCodeMatches(workspace.inviteCode, inviteCode)) {
         throw notFound("Workspace not found");
       }
 
@@ -283,7 +287,7 @@ const app = new Hono()
         return c.json({ error: "Already a member" }, 400);
       }
 
-      if (workspace.inviteCode !== code) {
+      if (!inviteCodeMatches(workspace.inviteCode, code)) {
         return c.json({ error: "Invalid invite code" }, 400);
       }
 
@@ -311,7 +315,8 @@ const app = new Hono()
         description: "Joined workspace via invite"
       });
 
-      return c.json({ data: workspace });
+      // G6: a new member cannot invite, so the code is not returned.
+      return c.json({ data: { ...workspace, inviteCode: "" } });
     }
   )
   .get(

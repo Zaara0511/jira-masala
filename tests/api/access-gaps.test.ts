@@ -240,3 +240,47 @@ describe("G5: activity of deleted and hidden projects", () => {
     expect([...page1.documents, ...page3.documents].some((a) => a.description.startsWith("secret"))).toBe(false);
   });
 });
+
+describe("G6: invite codes", () => {
+  it("GET /workspaces shows the code only to members who can invite", async () => {
+    const w = world();
+    const asOwner = await call("/api/workspaces", { session: w.owner.session });
+    expect(asOwner.body.data.documents[0].inviteCode).toBe("ABC123");
+    for (const who of [w.mia, w.vic]) {
+      const res = await call("/api/workspaces", { session: who.session });
+      expect(res.status).toBe(200);
+      expect(res.body.data.documents[0].inviteCode).toBe("");
+    }
+  });
+
+  it("joining returns the workspace without its code; wrong codes are refused", async () => {
+    const w = world();
+    const newcomer = seedUser("Nia");
+    expect((await call(`/api/workspaces/${w.ws}/join`, { session: newcomer.session, json: { code: "abc123" } })).status).toBe(400);
+    expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=ABC12`, { session: newcomer.session })).status).toBe(404);
+    expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=ABC123`, { session: newcomer.session })).status).toBe(200);
+    const joined = await call(`/api/workspaces/${w.ws}/join`, { session: newcomer.session, json: { code: "ABC123" } });
+    expect(joined.status).toBe(200);
+    expect(joined.body.data.inviteCode).toBe("");
+    expect(joined.body.data.$id).toBe(w.ws);
+  });
+
+  it("a workspace without a code can never be joined or looked up by code", async () => {
+    const w = world();
+    emulator.collection("workspaces").get(w.ws)!.inviteCode = "";
+    const outsider = seedUser("Oz");
+    expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=`, { session: outsider.session })).status).toBe(404);
+    expect((await call(`/api/workspaces/${w.ws}/join`, { session: outsider.session, json: { code: " " } })).status).toBe(400);
+  });
+
+  it("resetting creates a new 6-character code; the old link stops working", async () => {
+    const w = world();
+    const reset = await call(`/api/workspaces/${w.ws}/reset-invite-code`, { method: "POST", session: w.owner.session });
+    expect(reset.status).toBe(200);
+    const code = emulator.collection("workspaces").get(w.ws)!.inviteCode as string;
+    expect(code).toMatch(/^[A-Za-z0-9]{6}$/);
+    const outsider = seedUser("Oz");
+    expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=ABC123`, { session: outsider.session })).status).toBe(404);
+    expect((await call(`/api/workspaces/${w.ws}/info?inviteCode=${code}`, { session: outsider.session })).status).toBe(200);
+  });
+});
