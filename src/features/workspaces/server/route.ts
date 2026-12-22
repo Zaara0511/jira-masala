@@ -162,7 +162,7 @@ const app = new Hono()
       const access = await loadAccess(databases, workspaceId, user.$id);
       requireWorkspacePermission(access, WorkspacePermission.EDIT_SETTINGS, "Only workspace admins can edit workspace settings");
 
-      const imageUrl = await resolveImageField(storage, image);
+      const imageUrl = await resolveImageField(storage, image, access.workspace?.imageUrl);
 
       const update: Record<string, unknown> = {};
       if (name !== undefined) update.name = name;

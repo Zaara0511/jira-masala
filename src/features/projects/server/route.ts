@@ -160,7 +160,7 @@ const app = new Hono()
       const { project: existingProject, access } = await loadProjectAccess(databases, projectId, user.$id);
       requireProjectPermission(access, existingProject, ProjectPermission.EDIT_SETTINGS, "Only project admins can edit project settings");
 
-      const imageUrl = await resolveImageField(storage, image);
+      const imageUrl = await resolveImageField(storage, image, existingProject.imageUrl);
 
       const update: Record<string, unknown> = {};
       if (name !== undefined) update.name = name;

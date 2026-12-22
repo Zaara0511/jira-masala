@@ -22,7 +22,7 @@ import {
   deleteDependenciesOfWorkspace,
 } from "@/features/dependencies/server/service";
 import { isAppwriteNotFound } from "./errors";
-import { extractBucketFileId } from "./uploads";
+import { buildBucketFileUrl, extractBucketFileId } from "./uploads";
 
 /**
  * Safe deletion strategy (BUG-02, BUG-03, POT-09).
@@ -47,10 +47,21 @@ async function deleteDocumentIfExists(databases: Databases, collectionId: string
   }
 }
 
-async function deleteFileIfOurs(storage: Storage | undefined, imageUrl: unknown) {
+/**
+ * Delete an icon file, unless another project or workspace still uses it.
+ * Existing data may already share files (G3), so the reference check runs
+ * after the owning document is gone.
+ */
+async function deleteFileIfOurs(databases: Databases, storage: Storage | undefined, imageUrl: unknown) {
   if (!storage) return;
   const fileId = extractBucketFileId(imageUrl);
   if (!fileId) return;
+  const urls = Array.from(new Set([String(imageUrl), buildBucketFileUrl(fileId)]));
+  const [projects, workspaces] = await Promise.all([
+    databases.listDocuments(DATABASE_ID, PROJECTS_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
+    databases.listDocuments(DATABASE_ID, WORKSPACES_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
+  ]);
+  if (projects.total > 0 || workspaces.total > 0) return;
   try {
     await storage.deleteFile(IMAGES_BUCKET_ID, fileId);
   } catch (error) {
@@ -82,7 +93,7 @@ export async function deleteProjectCascade(
   await deleteDocumentIfExists(databases, PROJECTS_ID, projectId);
   // Final sweep: a story created between the task pass and the project delete.
   await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
-  await deleteFileIfOurs(storage, project.imageUrl);
+  await deleteFileIfOurs(databases, storage, project.imageUrl);
 }
 
 /**
@@ -118,11 +129,11 @@ export async function deleteWorkspaceCascade(
   await deleteAllDocuments(databases, ACTIVITIES_ID, byWorkspace);
 
   for (const project of projects) {
-    await deleteFileIfOurs(storage, project.imageUrl);
+    await deleteFileIfOurs(databases, storage, project.imageUrl);
   }
 
   await deleteDocumentIfExists(databases, WORKSPACES_ID, workspaceId);
-  await deleteFileIfOurs(storage, input.imageUrl);
+  await deleteFileIfOurs(databases, storage, input.imageUrl);
 
   // Final sweep for anything written concurrently, then the admin's membership.
   await deleteAllDocuments(databases, TASKS_ID, byWorkspace);

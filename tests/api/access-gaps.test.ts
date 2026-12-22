@@ -115,3 +115,52 @@ describe("G2: notifications follow current access", () => {
     expect(res.body.data.documents.map((n: { title: string }) => n.title)).toEqual(["late project"]);
   });
 });
+
+describe("G3: images", () => {
+  const url = (id: string) => `http://appwrite.test/v1/storage/buckets/images/files/${id}/view?project=test-project`;
+  const addFile = (id: string) =>
+    emulator.files.set(id, { $id: id, bucketId: "images", name: "icon.png", mimeType: "image/png", sizeOriginal: 64, bytes: new Uint8Array(64) });
+  const form = (fields: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(fields)) f.append(k, v);
+    return f;
+  };
+
+  it("refuses another workspace's icon URL on create and on update", async () => {
+    const w = world();
+    const other = seedUser("Eve");
+    const { workspace: theirs } = seedWorkspace("Theirs", other.user);
+    addFile("their-icon");
+    emulator.collection("workspaces").get(theirs.$id)!.imageUrl = url("their-icon");
+
+    const create = await call("/api/projects", { session: w.owner.session, form: form({ name: "Copycat", workspaceId: w.ws, image: url("their-icon") }) });
+    expect(create.status).toBe(400);
+    const update = await call(`/api/projects/${w.P.$id}`, { method: "PATCH", session: w.owner.session, form: form({ image: url("their-icon") }) });
+    expect(update.status).toBe(400);
+    const ws = await call(`/api/workspaces/${w.ws}`, { method: "PATCH", session: w.owner.session, form: form({ image: url("their-icon") }) });
+    expect(ws.status).toBe(400);
+    expect(emulator.files.has("their-icon")).toBe(true);
+  });
+
+  it("deleting a project keeps an icon file that another project or workspace still uses", async () => {
+    const w = world();
+    addFile("shared");
+    const other = seedUser("Eve");
+    const { workspace: theirs } = seedWorkspace("Theirs", other.user);
+    emulator.collection("workspaces").get(theirs.$id)!.imageUrl = url("shared");
+    const P2 = seedProject(w.ws, "Second");
+    emulator.collection("projects").get(w.P.$id)!.imageUrl = url("shared");
+    emulator.collection("projects").get(P2.$id)!.imageUrl = url("shared");
+
+    expect((await call(`/api/projects/${w.P.$id}`, { method: "DELETE", session: w.owner.session })).status).toBe(200);
+    expect(emulator.files.has("shared")).toBe(true);
+    expect((await call(`/api/projects/${P2.$id}`, { method: "DELETE", session: w.owner.session })).status).toBe(200);
+    expect(emulator.files.has("shared")).toBe(true); // still the other workspace's icon
+
+    emulator.collection("workspaces").get(theirs.$id)!.imageUrl = "";
+    const P3 = seedProject(w.ws, "Third");
+    emulator.collection("projects").get(P3.$id)!.imageUrl = url("shared");
+    expect((await call(`/api/projects/${P3.$id}`, { method: "DELETE", session: w.owner.session })).status).toBe(200);
+    expect(emulator.files.has("shared")).toBe(false); // last user gone: the file is removed
+  });
+});

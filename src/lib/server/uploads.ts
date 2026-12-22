@@ -76,12 +76,14 @@ export function extractBucketFileId(url: unknown): string | null {
  * store:
  *   - File        → validated, uploaded, URL of the stored file
  *   - "" or null  → "" (remove the icon)
- *   - URL string  → kept only if it is an existing file in our bucket
+ *   - URL string  → kept only if it is the entity's current image (unchanged)
  *   - undefined   → undefined (leave unchanged)
  */
 export async function resolveImageField(
   storage: Storage,
   image: File | string | null | undefined,
+  /** The entity's current image. An existing URL is accepted only if it is this one (unchanged). */
+  current?: string | null,
 ): Promise<string | undefined> {
   if (image instanceof File) {
     const safe = await validateImageUpload(image);
@@ -90,6 +92,10 @@ export async function resolveImageField(
   }
   if (image === undefined) return undefined;
   if (image === "" || image === null) return "";
-  if (extractBucketFileId(image)) return image;
+  // G3: an existing bucket URL is kept only when it is the entity's own
+  // current image. Pointing at another workspace's file would let a later
+  // delete remove it.
+  const fileId = extractBucketFileId(image);
+  if (fileId && fileId === extractBucketFileId(current)) return current as string;
   throw badRequest("Image must be an uploaded file");
 }
