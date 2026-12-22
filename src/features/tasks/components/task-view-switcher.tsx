@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SortingState } from "@tanstack/react-table";
 import { parseAsInteger, parseAsStringEnum, useQueryState } from "nuqs";
 import { Loader, PlusIcon } from "lucide-react";
@@ -102,6 +102,9 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
   }, [filterKey, page, setPage]);
 
   const isTable = view === "table";
+  // The calendar opens on the current month and keeps the month being viewed
+  // while data refreshes or filters change (the calendar remounts then).
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const pageIndex = Math.max(0, page - 1);
 
   // Table: one server page. Board and calendar: a bounded list.
@@ -223,7 +226,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
               <DataKanban onChange={onKanbanChange} data={tasks?.documents ?? []} />
             </TabsContent>  
             <TabsContent value="calendar" className="mt-0 h-full pb-4">
-              <DataCalendar data={tasks?.documents ?? []} />
+              <DataCalendar data={tasks?.documents ?? []} month={calendarMonth} onMonthChange={setCalendarMonth} />
             </TabsContent>  
           </>
         )}

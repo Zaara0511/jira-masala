@@ -27,4 +27,19 @@ test.describe("QA bugs", () => {
     await expect(map.getByText("1 blocked")).toBeVisible();
     await expect(map.getByText("B1 waits on A1")).toBeVisible(); // still drawn in the map
   });
+
+  test("2. the calendar opens on the current month and keeps the viewed month when filters change", async ({ page, context, emulator }) => {
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Far away", dueDate: "2027-03-10T00:00:00.000Z" });
+    await page.clock.setFixedTime(new Date("2026-12-22T09:00:00+05:30"));
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=calendar`);
+    await expect(page.getByText("December 2026", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Next month" }).click();
+    await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
+    await page.getByRole("combobox").filter({ hasText: "All statuses" }).click();
+    await page.getByRole("option", { name: "Todo" }).click();
+    await expect(page).toHaveURL(/status=TODO/);
+    await expect(page.getByText("January 2027", { exact: true })).toBeVisible();
+  });
 });

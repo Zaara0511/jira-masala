@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   format,
@@ -35,6 +34,9 @@ const localizer = dateFnsLocalizer({
 
 interface DataCalendarProps {
   data: Task[];
+  /** The month being viewed. Owned by the parent, so it survives data refreshes and filter changes. */
+  month: Date;
+  onMonthChange: (month: Date) => void;
 };
 
 interface CustomToolbarProps {
@@ -71,10 +73,9 @@ const CustomToolbar = ({ date, onNavigate }: CustomToolbarProps) => {
 
 export const DataCalendar = ({
   data,
+  month: value,
+  onMonthChange: setValue,
 }: DataCalendarProps) => {
-  const [value, setValue] = useState(
-    (data.length > 0 && dueDateToLocalDate(data[0].dueDate)) || new Date()
-  );
 
   // Due dates are calendar days: place each story on that day in every
   // timezone (POT-02), not on the day of a UTC instant.
