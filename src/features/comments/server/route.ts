@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { ID, Query } from "node-appwrite";
+import { ID, Query, type Databases } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
 import {
@@ -32,6 +32,21 @@ import type { Task } from "@/features/tasks/types";
 import { Comment } from "../types";
 
 const MAX_COMMENT_LENGTH = 5000;
+
+/**
+ * The project a comment belongs to: its own projectId, else its story's.
+ * A legacy orphan (project already deleted) behaves as a public project,
+ * as stories do in loadTaskAccess.
+ */
+async function projectOfComment(
+  databases: Databases,
+  comment: Pick<Comment, "workspaceId" | "projectId">,
+  task: Pick<Task, "projectId"> | null,
+): Promise<Pick<Project, "$id" | "isPrivate">> {
+  const projectId = comment.projectId || task?.projectId || "";
+  const project = projectId ? await getDocumentOrNull<Project>(databases, PROJECTS_ID, projectId) : null;
+  return project ?? { $id: projectId, isPrivate: false };
+}
 
 const app = new Hono()
 
@@ -264,14 +279,21 @@ const app = new Hono()
       const existingComment = await getDocumentOrNull<Comment>(databases, COMMENTS_ID, commentId);
       if (!existingComment) throw notFound("Comment not found");
 
-      await loadAccess(databases, existingComment.workspaceId, user.$id);
+      const access = await loadAccess(databases, existingComment.workspaceId, user.$id);
+      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, existingComment.taskId);
+      // G1: the comment's project must still be visible, and editing needs
+      // permission to comment there (a Viewer cannot rewrite old comments).
+      const commentProject = await projectOfComment(databases, existingComment, task);
+      if (!access.projectRole(commentProject)) throw notFound("Comment not found");
 
       // Only the author can edit (moderators may delete, not rewrite).
       if (existingComment.authorId !== user.$id) {
         throw forbidden("You can only edit your own comments");
       }
+      if (!access.canInProject(commentProject, ProjectPermission.COMMENT)) {
+        throw forbidden("You can no longer comment in this project");
+      }
 
-      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, existingComment.taskId);
       const taskName = task?.name ?? "a deleted story";
 
       const comment = await databases.updateDocument<Comment>(
@@ -317,20 +339,20 @@ const app = new Hono()
       if (!existingComment) throw notFound("Comment not found");
 
       const access = await loadAccess(databases, existingComment.workspaceId, user.$id);
+      // POT-09: a comment left behind by a deleted story can still be removed.
+      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, existingComment.taskId);
+      // G1: a comment in a project the caller can no longer see is hidden from them.
+      const commentProject = await projectOfComment(databases, existingComment, task);
+      if (!access.projectRole(commentProject)) throw notFound("Comment not found");
 
       // The author can delete their comment; project admins can moderate
       // (delete) anyone's comments in their project.
       if (existingComment.authorId !== user.$id) {
-        const commentProject =
-          (await getDocumentOrNull<Project>(databases, PROJECTS_ID, existingComment.projectId ?? "")) ??
-          { $id: existingComment.projectId ?? "", isPrivate: false };
         if (!access.canInProject(commentProject, ProjectPermission.MODERATE_COMMENTS)) {
           throw forbidden("You can only delete your own comments");
         }
       }
 
-      // POT-09: a comment left behind by a deleted story can still be removed.
-      const task = await getDocumentOrNull<Task>(databases, TASKS_ID, existingComment.taskId);
       const taskName = task?.name ?? "a deleted story";
 
       await databases.deleteDocument(DATABASE_ID, COMMENTS_ID, commentId);
