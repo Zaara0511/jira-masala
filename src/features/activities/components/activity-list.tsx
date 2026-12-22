@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { ThemeArt } from "@/components/themes/theme-art";
 
 const PAGE_SIZE = 20;
 
@@ -184,6 +185,7 @@ export const ActivityList = () => {
                   <TableRow>
                     <TableCell colSpan={6} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center space-y-2">
+                        <ThemeArt slot="empty" />
                         <ActivityIcon className="size-8 text-neutral-300" />
                         <p className="text-sm font-medium text-foreground">No activity has been recorded yet.</p>
                         <p className="text-sm text-neutral-500">Actions performed in this workspace will appear here.</p>

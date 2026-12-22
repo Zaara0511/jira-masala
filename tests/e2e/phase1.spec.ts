@@ -1,5 +1,14 @@
 import { expect, seedAlice, signIn, test } from "./fixtures";
 
+/** Original's dark mode, switched on through the theme picker (the account menu's one theme control). */
+async function chooseDarkMode(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: /Themes/ }).click();
+  await page.getByRole("dialog", { name: "Themes" }).getByRole("group", { name: "Light or dark" }).getByText("Dark", { exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+
 const day = (offset: number) => `${new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`;
 
 test.describe("Story dependencies, end to end", () => {
@@ -223,8 +232,7 @@ test.describe("Project page and branding", () => {
     const logo = page.getByRole("img", { name: "Jira-Masala" }).first();
     const colour = () => logo.evaluate((el) => getComputedStyle(el).color);
     expect(await colour()).toBe("rgb(15, 23, 42)");
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitemradio", { name: "Dark" }).click();
+    await chooseDarkMode(page);
     await expect(page.locator("html")).toHaveClass(/dark/);
     expect(await colour()).toBe("rgb(248, 250, 252)");
   });

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/rpc";
 import { readApiError } from "@/lib/api-error";
 import { invalidateTaskData } from "@/lib/query-invalidation";
+import { celebrateStoryDone } from "@/components/themes/celebrate";
 
 type ResponseType = InferResponseType<typeof client.api.tasks[":taskId"]["$patch"], 200>;
 type RequestType = InferRequestType<typeof client.api.tasks[":taskId"]["$patch"]>;
@@ -15,7 +16,8 @@ export const useUpdateTask = () => {
   const mutation = useMutation<
     ResponseType,
     Error,
-    RequestType
+    RequestType,
+    { prevStatus?: string }
   >({
     // POT-04: story edits from this tab are applied in order.
     scope: { id: "task-update" },
@@ -28,8 +30,13 @@ export const useUpdateTask = () => {
 
       return await response.json();
     },
-    onSuccess: ({ data }) => {
+    // Remember the status before the change, for the themed "done" moment only.
+    onMutate: ({ param }) => ({
+      prevStatus: queryClient.getQueryData<{ status?: string }>(["task", param.taskId])?.status,
+    }),
+    onSuccess: ({ data }, _variables, context) => {
       toast.success("Story updated");
+      if (data.status === "DONE" && context?.prevStatus !== "DONE") celebrateStoryDone();
 
       invalidateTaskData(queryClient, data.$id);
     },

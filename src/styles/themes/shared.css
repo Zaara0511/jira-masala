@@ -1,0 +1,244 @@
+/*
+ * Rules shared by every artistic theme. Nothing here applies to Original:
+ * every selector starts with :root[data-theme]:not([data-theme="original"]),
+ * and that attribute is set by the pre-paint script in the root layout.
+ *
+ * Each theme file defines the variables used below, on its own selector and
+ * on [data-theme-scope="<id>"] (used by the picker miniatures):
+ *   existing:  --background, --foreground, --card, --primary, --muted, --accent,
+ *              --border, --input, --ring, --radius, --chart-1..5, ...
+ *   added:     --primary-hover, --sidebar, --sidebar-foreground, --sidebar-muted,
+ *              --sidebar-ring (HSL channels, like the existing tokens);
+ *              --badge-<priority>-bg/-fg, --status-<status>, --status-<status>-bg/-fg,
+ *              --due-soon/-week/-fortnight, --separator, --chart-workload,
+ *              --chart-threshold, --font-heading/-body/-accent (plain values).
+ * See docs/themes-plan.md.
+ */
+
+/* ---------- Theme change: a soft crossfade (View Transitions, where supported) ---------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: ease;
+}
+
+/* ---------- Type ---------- */
+:root[data-theme]:not([data-theme="original"]) body {
+  font-family: var(--font-body);
+}
+:root[data-theme]:not([data-theme="original"]) :is(h1, h2, h3, .text-lg.font-semibold, .text-xl.font-semibold, .text-2xl, .text-3xl) {
+  font-family: var(--font-heading);
+}
+
+/* ---------- Sidebar ---------- */
+:root[data-theme]:not([data-theme="original"]) [data-sidebar] {
+  background-color: hsl(var(--sidebar));
+  color: hsl(var(--sidebar-foreground));
+}
+:root[data-theme]:not([data-theme="original"]) [data-sidebar] :is(.text-muted-foreground, .text-neutral-500) {
+  color: hsl(var(--sidebar-muted));
+}
+/* The workspace switcher is a light field inside the sidebar: keep its text dark. */
+:root[data-theme]:not([data-theme="original"]) [data-sidebar] [role="combobox"] {
+  background-color: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+}
+/* The logo's "Jira" half follows the sidebar text colour. */
+:root[data-theme]:not([data-theme="original"]) [data-sidebar] .text-slate-900 {
+  color: hsl(var(--sidebar-foreground));
+}
+:root[data-theme]:not([data-theme="original"]) [data-sidebar] .focus-visible\:ring-ring:focus-visible {
+  --tw-ring-color: hsl(var(--sidebar-ring));
+}
+
+/* ---------- Buttons (hooks: data-variant / data-size on <Button>) ---------- */
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="primary"] {
+  background-image: none;
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  border-color: transparent;
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="primary"]:hover {
+  background-color: hsl(var(--primary-hover));
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="destructive"] {
+  background-image: none;
+  background-color: hsl(var(--destructive));
+  color: hsl(var(--destructive-foreground));
+  border-color: transparent;
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="secondary"] {
+  background-color: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  border-color: hsl(var(--border));
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="secondary"]:hover,
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="outline"]:hover,
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="ghost"]:hover {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="muted"] {
+  background-color: hsl(var(--secondary));
+  color: hsl(var(--muted-foreground));
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant="teritary"] {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--primary));
+}
+:root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant]:disabled {
+  background-image: none;
+  background-color: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  border-color: hsl(var(--border));
+}
+
+/* ---------- Tabs ---------- */
+:root[data-theme]:not([data-theme="original"]) [role="tab"] {
+  background-color: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+}
+:root[data-theme]:not([data-theme="original"]) [role="tab"][data-state="active"] {
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+/* ---------- Priority badges (hook: data-priority). Every badge keeps its word and icon. ---------- */
+:root[data-theme]:not([data-theme="original"]) [data-priority="URGENT"] { background-color: var(--badge-urgent-bg); color: var(--badge-urgent-fg); border-color: color-mix(in srgb, var(--badge-urgent-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) [data-priority="HIGH"] { background-color: var(--badge-high-bg); color: var(--badge-high-fg); border-color: color-mix(in srgb, var(--badge-high-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) [data-priority="MEDIUM"] { background-color: var(--badge-medium-bg); color: var(--badge-medium-fg); border-color: color-mix(in srgb, var(--badge-medium-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) [data-priority="LOW"] { background-color: var(--badge-low-bg); color: var(--badge-low-fg); border-color: color-mix(in srgb, var(--badge-low-fg) 30%, transparent); }
+
+/* ---------- Status: badges, Kanban column icons, calendar event edges ---------- */
+:root[data-theme]:not([data-theme="original"]) [data-variant="BACKLOG"] { background-color: var(--status-backlog-bg); color: var(--status-backlog-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-variant="TODO"] { background-color: var(--status-todo-bg); color: var(--status-todo-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-variant="IN_PROGRESS"] { background-color: var(--status-progress-bg); color: var(--status-progress-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-variant="IN_REVIEW"] { background-color: var(--status-review-bg); color: var(--status-review-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-variant="DONE"] { background-color: var(--status-done-bg); color: var(--status-done-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-status-icon="BACKLOG"] svg { color: var(--status-backlog); }
+:root[data-theme]:not([data-theme="original"]) [data-status-icon="TODO"] svg { color: var(--status-todo); }
+:root[data-theme]:not([data-theme="original"]) [data-status-icon="IN_PROGRESS"] svg { color: var(--status-progress); }
+:root[data-theme]:not([data-theme="original"]) [data-status-icon="IN_REVIEW"] svg { color: var(--status-review); }
+:root[data-theme]:not([data-theme="original"]) [data-status-icon="DONE"] svg { color: var(--status-done); }
+:root[data-theme]:not([data-theme="original"]) [data-status="BACKLOG"] { border-left-color: var(--status-backlog); }
+:root[data-theme]:not([data-theme="original"]) [data-status="TODO"] { border-left-color: var(--status-todo); }
+:root[data-theme]:not([data-theme="original"]) [data-status="IN_PROGRESS"] { border-left-color: var(--status-progress); }
+:root[data-theme]:not([data-theme="original"]) [data-status="IN_REVIEW"] { border-left-color: var(--status-review); }
+:root[data-theme]:not([data-theme="original"]) [data-status="DONE"] { border-left-color: var(--status-done); }
+
+/* ---------- Project health and finding severity (hooks: data-health-text/-chip, data-severity) ---------- */
+:root[data-theme]:not([data-theme="original"]) :is([data-health-text="HEALTHY"], [data-health-text="GOOD"]) { color: var(--status-done-fg); }
+:root[data-theme]:not([data-theme="original"]) [data-health-text="AT_RISK"] { color: var(--badge-medium-fg); }
+:root[data-theme]:not([data-theme="original"]) :is([data-health-text="CRITICAL"], [data-health-text="SEVERE"]) { color: var(--badge-urgent-fg); }
+:root[data-theme]:not([data-theme="original"]) :is([data-health-chip="HEALTHY"], [data-health-chip="GOOD"]) { background-color: var(--status-done-bg); color: var(--status-done-fg); border-color: color-mix(in srgb, var(--status-done-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) [data-health-chip="AT_RISK"],
+:root[data-theme]:not([data-theme="original"]) [data-severity="MEDIUM"] { background-color: var(--badge-medium-bg); color: var(--badge-medium-fg); border-color: color-mix(in srgb, var(--badge-medium-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) :is([data-health-chip="CRITICAL"], [data-health-chip="SEVERE"], [data-severity="HIGH"], [data-severity="CRITICAL"]) { background-color: var(--badge-urgent-bg); color: var(--badge-urgent-fg); border-color: color-mix(in srgb, var(--badge-urgent-fg) 30%, transparent); }
+:root[data-theme]:not([data-theme="original"]) [data-severity="LOW"] { background-color: var(--badge-low-bg); color: var(--badge-low-fg); border-color: color-mix(in srgb, var(--badge-low-fg) 30%, transparent); }
+
+/* ---------- Due dates (hook: data-due). Urgency is also spelled out in words. ---------- */
+:root[data-theme]:not([data-theme="original"]) :is([data-due="overdue"], [data-due="soon"]) { color: var(--due-soon); }
+:root[data-theme]:not([data-theme="original"]) [data-due="week"] { color: var(--due-week); }
+:root[data-theme]:not([data-theme="original"]) [data-due="fortnight"] { color: var(--due-fortnight); }
+
+/* ---------- Hard-coded neutrals and blues, mapped onto the theme's tokens ---------- */
+:root[data-theme]:not([data-theme="original"]) .bg-white { background-color: hsl(var(--card)); }
+:root[data-theme]:not([data-theme="original"]) :is(.bg-neutral-50, .bg-neutral-100, .bg-gray-100, .bg-slate-50) { background-color: hsl(var(--muted)); }
+:root[data-theme]:not([data-theme="original"]) :is(.bg-neutral-200, .bg-neutral-300) { background-color: hsl(var(--secondary)); }
+:root[data-theme]:not([data-theme="original"]) :is(.hover\:bg-neutral-100, .hover\:bg-neutral-200\/80):hover { background-color: hsl(var(--accent)); }
+:root[data-theme]:not([data-theme="original"]) :is(.text-neutral-400, .text-neutral-500, .text-neutral-600, .text-slate-500, .text-slate-600, .text-gray-500) { color: hsl(var(--muted-foreground)); }
+:root[data-theme]:not([data-theme="original"]) :is(.text-neutral-700, .text-neutral-900, .text-black, .text-slate-700, .text-slate-800, .text-slate-900, .text-gray-800) { color: hsl(var(--foreground)); }
+:root[data-theme]:not([data-theme="original"]) :is(.border-neutral-200, .border-neutral-300, .border-gray-200) { border-color: hsl(var(--border)); }
+:root[data-theme]:not([data-theme="original"]) .bg-blue-600 { background-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+:root[data-theme]:not([data-theme="original"]) .hover\:bg-blue-700:hover { background-color: hsl(var(--primary-hover)); }
+:root[data-theme]:not([data-theme="original"]) :is(.text-blue-500, .text-blue-600, .text-blue-700, .hover\:text-blue-600:hover) { color: hsl(var(--primary)); }
+:root[data-theme]:not([data-theme="original"]) :is(.bg-blue-50, .bg-blue-100) { background-color: hsl(var(--accent)); }
+
+/* Bordered panels with no background of their own were white on Original's
+   white page; keep them opaque so a theme's paper texture never sits behind text. */
+:root[data-theme]:not([data-theme="original"]) #main-content :is(.rounded-lg, .rounded-xl).border:not([class*="bg-"]) {
+  background-color: hsl(var(--card));
+}
+
+/* ---------- Calendar (react-big-calendar) ---------- */
+:root[data-theme]:not([data-theme="original"]) .rbc-today { background-color: hsl(var(--accent)); }
+:root[data-theme]:not([data-theme="original"]) .rbc-date-cell.rbc-now .rbc-button-link,
+:root[data-theme]:not([data-theme="original"]) .rbc-show-more { color: hsl(var(--primary)); }
+:root[data-theme]:not([data-theme="original"]) .rbc-overlay { background-color: hsl(var(--popover)); color: hsl(var(--popover-foreground)); }
+
+/* ---------- Motion (artistic themes only; off with reduced motion) ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant] {
+    transition: transform 150ms var(--ease-press, ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  :root[data-theme]:not([data-theme="original"]) :is(button, a)[data-variant]:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  /* The story card is the element inside the draggable; the draggable itself is never transformed. */
+  :root[data-theme]:not([data-theme="original"]) [data-story-card] {
+    transition: transform 180ms var(--ease-lift, ease-out), box-shadow 180ms ease;
+  }
+  :root[data-theme]:not([data-theme="original"]) [data-story-card]:hover {
+    transform: translateY(-2px);
+  }
+  :root[data-theme]:not([data-theme="original"]) .jm-art-enter {
+    animation: jm-art-enter 480ms var(--ease-enter, ease-out) both;
+  }
+  :root[data-theme]:not([data-theme="original"]) .jm-art-idle {
+    transform-origin: 50% 70%;
+    animation: jm-art-enter 480ms var(--ease-enter, ease-out) both, jm-sway 7s ease-in-out 700ms infinite;
+  }
+  :root[data-theme]:not([data-theme="original"]) .jm-scene-drop {
+    animation: jm-drop 900ms var(--ease-enter, ease-out) 250ms both;
+  }
+  :root[data-theme]:not([data-theme="original"]) .jm-celebrate svg {
+    animation: jm-celebrate 650ms var(--ease-enter, ease-out) both;
+  }
+}
+
+@keyframes jm-art-enter {
+  from { opacity: 0; transform: translateY(6px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+@keyframes jm-drop {
+  0% { opacity: 0; transform: translateY(-24px); }
+  20% { opacity: 1; }
+  65% { transform: translateY(62px); }
+  80% { transform: translateY(56px); }
+  100% { opacity: 1; transform: translateY(60px); }
+}
+@keyframes jm-celebrate {
+  0% { opacity: 0; transform: translateY(16px) scale(0.6) rotate(-10deg); }
+  40% { opacity: 1; transform: translateY(-6px) scale(1.08) rotate(4deg); }
+  70% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
+/* Reduced motion: the drop scene shows the sweet already in the jar. */
+@media (prefers-reduced-motion: reduce) {
+  .jm-scene-drop { transform: translateY(60px); }
+}
+
+/* ---------- Picker miniatures ---------- */
+/* Original's preview must not inherit the active theme's extra variables. */
+[data-theme-scope="original"] {
+  --sidebar: 0 0% 96.1%;
+  --sidebar-muted: 0 0% 45.1%;
+  --badge-high-bg: #FFF7ED;
+  --badge-low-bg: #F8FAFC;
+  --preview-heading: var(--font-inter), Arial, sans-serif;
+  --preview-body: var(--font-inter), Arial, sans-serif;
+}
+.jm-mini { font-family: var(--preview-body, inherit); }
+/* Original's primary button is a blue gradient, not --primary. */
+[data-theme-scope="original"] .jm-mini-button { background-image: linear-gradient(#2563EB, #1D4ED8); color: #FFFFFF; }
+.jm-mini-sidebar { background-color: hsl(var(--sidebar, var(--muted))); }
+.jm-mini-nav { background-color: hsl(var(--sidebar-muted, var(--muted-foreground)) / 0.35); }
+.jm-mini-nav-active { background-color: hsl(var(--background)); }
+.jm-mini-badge { background-color: var(--badge-high-bg, hsl(var(--secondary))); }
+.jm-mini-badge-2 { background-color: var(--badge-low-bg, hsl(var(--muted))); }
+.jm-mini-title { font-family: var(--preview-heading, inherit); }

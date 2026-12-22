@@ -1,18 +1,15 @@
 "use client";
 
-import { Loader, LogOut, Monitor, Moon, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
+import { Loader, LogOut, Palette } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DottedSeparator } from "@/components/dotted-separator";
+import { useAppTheme } from "@/components/themes/theme-context";
 
 import { useLogout } from "../api/use-logout";
 import { useCurrent } from "../api/use-current";
@@ -20,7 +17,7 @@ import { useCurrent } from "../api/use-current";
 export const UserButton = () => {
   const { mutate: logout } = useLogout();
   const { data: user, isLoading } = useCurrent();
-  const { theme, setTheme } = useTheme();
+  const { setPickerOpen, theme: appTheme } = useAppTheme();
 
   if (isLoading) {
     return (
@@ -59,20 +56,21 @@ export const UserButton = () => {
               {avatarFallback}
             </AvatarFallback>
           </Avatar>
-          <div className="flex flex-col items-center justify-center">
-            <p className="text-sm font-medium text-foreground">
+          {/* Long names and emails shorten with "…"; the full value shows on hover. */}
+          <div className="flex w-full min-w-0 flex-col items-center justify-center text-center">
+            <p className="w-full truncate text-sm font-medium text-foreground" title={name || "User"}>
               {name || "User"}
             </p>
-            <p className="text-xs text-muted-foreground">{email}</p>
+            <p className="w-full truncate text-xs text-muted-foreground" title={email}>{email}</p>
           </div>
         </div>
         <DottedSeparator className="mb-1" />
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Theme</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
-          <DropdownMenuRadioItem value="light"><Sun className="size-4 mr-2" aria-hidden />Light</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="dark"><Moon className="size-4 mr-2" aria-hidden />Dark</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="system"><Monitor className="size-4 mr-2" aria-hidden />System</DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
+        {/* The one theme control: Light / Dark / System live in the picker, under Original. */}
+        <DropdownMenuItem onSelect={() => setPickerOpen(true)} className="cursor-pointer">
+          <Palette className="size-4 mr-2" aria-hidden />
+          Themes
+          {appTheme !== "original" && <span className="sr-only"> (an artistic theme is active)</span>}
+        </DropdownMenuItem>
         <DottedSeparator className="my-1" />
         <DropdownMenuItem
           onClick={() => logout()}

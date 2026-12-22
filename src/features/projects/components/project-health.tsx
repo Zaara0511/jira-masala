@@ -70,7 +70,7 @@ const severityStyles: Record<string, string> = {
 const workloadChartConfig = {
   workload: {
     label: "Workload score",
-    color: "#3b82f6",
+    color: "var(--chart-workload, #3b82f6)",
   },
 } satisfies ChartConfig;
 
@@ -83,11 +83,12 @@ const HealthMetric = ({
   value: string | number;
   className?: string;
 }) => (
-  <div className="rounded-lg border bg-muted/30 p-3">
-    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+  // Labels wrap (and, for one long word in a wide font, hyphenate) inside the box.
+  <div className="min-w-0 rounded-lg border bg-muted/30 p-3">
+    <p className="hyphens-auto break-words text-[11px] font-medium uppercase leading-tight tracking-wide text-muted-foreground">
       {label}
     </p>
-    <p className={cn("mt-1 text-xl font-semibold", className)}>{value}</p>
+    <p className={cn("mt-1 truncate text-xl font-semibold", className)}>{value}</p>
   </div>
 );
 
@@ -175,6 +176,7 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
           <div className="flex items-center gap-3">
             <div className="text-right">
               <p
+                data-health-text={health.healthStatus}
                 className={cn(
                   "text-2xl font-bold leading-none",
                   scoreColors[health.healthStatus] ?? "text-foreground",
@@ -191,6 +193,7 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
             </div>
             <Badge
               variant="outline"
+              data-health-chip={health.healthStatus}
               className={cn(
                 "text-sm",
                 statusStyles[health.healthStatus] ?? "",
@@ -204,7 +207,8 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
 
       <CardContent className="flex flex-col gap-y-5">
         {/* ── Key metrics ─────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* As many columns as fit the card (it is half-width beside the risks panel), so labels never split mid-word. */}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3">
           <HealthMetric
             label="Completion"
             value={`${health.completionRate}%`}
@@ -262,6 +266,7 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
                     <p className="text-sm font-medium">{risk.title}</p>
                     <Badge
                       variant="outline"
+                      data-severity={risk.severity}
                       className={cn(
                         "shrink-0",
                         severityStyles[risk.severity] ?? "",
@@ -316,7 +321,7 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
                     {index + 1}
                   </span>
-                  <p className="min-w-0 flex-1 truncate text-sm font-medium">
+                  <p className="min-w-[10rem] flex-1 truncate text-sm font-medium" title={task.taskName}>
                     {task.taskName}
                   </p>
                   <span className="text-xs text-muted-foreground">
@@ -384,10 +389,10 @@ export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDash
                   />
                   <ReferenceLine
                     x={OVERLOADED_THRESHOLD}
-                    stroke="#ef4444"
+                    stroke="var(--chart-threshold, #ef4444)"
                     strokeDasharray="4 4"
                     ifOverflow="extendDomain"
-                    label={{ value: String(OVERLOADED_THRESHOLD), position: "top", fontSize: 10, fill: "#ef4444" }}
+                    label={{ value: String(OVERLOADED_THRESHOLD), position: "top", fontSize: 10, fill: "var(--chart-threshold, #ef4444)" }}
                   />
                   <Bar
                     dataKey="score"

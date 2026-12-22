@@ -1,0 +1,199 @@
+/*
+ * Garden Journal: a gardener's notebook, calm and elegant.
+ * Light only. Palette and contrast checks: docs/themes-plan.md §3.
+ * Fonts: Newsreader (headings), Figtree (body), Caveat (small handwritten asides only).
+ */
+
+:root[data-theme="garden-journal"],
+[data-theme-scope="garden-journal"] {
+  --background: 41.2 47.1% 93.3%;      /* #F6F1E6 */
+  --foreground: 101.2 16% 19.6%;       /* #2F3A2A */
+  --card: 45 100% 98.4%;               /* #FFFDF7 */
+  --card-foreground: 101.2 16% 19.6%;
+  --popover: 45 100% 98.4%;
+  --popover-foreground: 101.2 16% 19.6%;
+  --primary: 98.2 25.9% 33.3%;         /* #4F6B3F, white text */
+  --primary-foreground: 0 0% 100%;
+  --primary-hover: 98.9 27% 26.9%;     /* #3F5732 */
+  --secondary: 42.9 42.9% 90.4%;       /* #F1EBDC */
+  --secondary-foreground: 101.2 16% 19.6%;
+  --muted: 42 38.5% 89.8%;             /* #EFE9DB */
+  --muted-foreground: 91.3 12% 37.5%;  /* #5F6B54 */
+  --accent: 78 34.5% 88.6%;            /* #E6ECD8 */
+  --accent-foreground: 101.2 16% 19.6%;
+  --destructive: 2.3 49.1% 41.6%;      /* #9E3A36 */
+  --destructive-foreground: 0 0% 100%;
+  --border: 46.2 22.4% 77.6%;          /* #D3CDB8 */
+  --input: 80 8.6% 48%;                /* #7E8570 */
+  --ring: 337 41.8% 46.5%;             /* #A8456B */
+  --radius: 0.625rem;
+  --chart-1: 98.2 25.9% 33.3%;
+  --chart-2: 337 41.8% 46.5%;
+  --chart-3: 42 63% 55%;
+  --chart-4: 200 25% 42%;
+  --chart-5: 20 45% 55%;
+
+  --sidebar: 79.2 32.5% 84.9%;         /* #DDE5CC */
+  --sidebar-foreground: 101.2 16% 19.6%;
+  --sidebar-muted: 92.7 12.1% 35.7%;   /* #5A6650 (approved fix) */
+  --sidebar-ring: 337 41.8% 46.5%;
+
+  --badge-urgent-bg: #F6D5D3; --badge-urgent-fg: #8E2F35;
+  --badge-high-bg: #F3DDC0;   --badge-high-fg: #7A4515;
+  --badge-medium-bg: #EFE6B4; --badge-medium-fg: #5E5212;
+  --badge-low-bg: #D6E4EC;    --badge-low-fg: #2E5468;
+
+  --status-backlog: #4F6F80;  --status-backlog-bg: #D6E4EC;  --status-backlog-fg: #2E5468;
+  --status-todo: #A8456B;     --status-todo-bg: #F6D5D3;     --status-todo-fg: #8E2F35;
+  --status-progress: #806212; --status-progress-bg: #EFE6B4; --status-progress-fg: #5E5212;
+  --status-review: #A35A2A;   --status-review-bg: #F3DDC0;   --status-review-fg: #7A4515;
+  --status-done: #4F6B3F;     --status-done-bg: #DCE6CF;     --status-done-fg: #3A5230;
+
+  --due-soon: #8E2F35;
+  --due-week: #7A4515;
+  --due-fortnight: #5E5212;
+  --separator: #BFB696;
+  --chart-workload: #4F6B3F;
+  --chart-threshold: #8E2F35;
+
+  --font-heading: var(--font-garden-heading), Georgia, serif;
+  --font-body: var(--font-garden-body), ui-sans-serif, system-ui, sans-serif;
+  --font-accent: var(--font-garden-accent), cursive;
+  --preview-heading: Georgia, "Times New Roman", serif;
+  --preview-body: ui-sans-serif, system-ui, sans-serif;
+
+  /* Motion: slow and calm. */
+  --ease-press: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-lift: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-enter: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+:root[data-theme="garden-journal"] {
+  color-scheme: light !important;
+}
+
+/* ---------- Type ---------- */
+:root[data-theme="garden-journal"] :is(h1, h2, h3, .text-lg.font-semibold, .text-xl.font-semibold, .text-2xl, .text-3xl) {
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+/* ---------- Paper: soft grain ---------- */
+:root[data-theme="garden-journal"]:not([data-decor="off"]) :is(body, [data-auth-shell]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .32 0 0 0 0 .22 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-theme="garden-journal"][data-decor="minimal"] :is(body, [data-auth-shell]) {
+  background-image: none;
+}
+:root[data-theme="garden-journal"] [data-auth-shell] {
+  background-color: hsl(var(--background));
+}
+
+/* ---------- Page header: a notebook's double rule ---------- */
+:root[data-theme="garden-journal"] [data-page-header] {
+  position: relative;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid hsl(var(--border));
+}
+:root[data-theme="garden-journal"] [data-page-header]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  border-bottom: 1px solid hsl(var(--border));
+  pointer-events: none;
+}
+
+/* ---------- Sidebar: folder-tab navigation ---------- */
+:root[data-theme="garden-journal"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) {
+  background-color: hsl(var(--card));
+  color: hsl(var(--primary));
+  box-shadow: none;
+  border: 1px solid hsl(var(--border));
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  margin-right: -1rem;
+  padding-right: calc(0.625rem + 1rem);
+}
+
+/* ---------- Shapes: slightly uneven corners ---------- */
+:root[data-theme="garden-journal"] :is(.rounded-xl.border, [data-story-card], [data-kanban-column], [role="dialog"]) {
+  border-radius: 12px 16px 11px 15px / 14px 11px 16px 12px;
+}
+:root[data-theme="garden-journal"] [data-story-card] {
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 2px rgb(47 58 42 / 0.08);
+}
+:root[data-theme="garden-journal"] [data-story-card]:hover {
+  box-shadow: 0 4px 10px rgb(47 58 42 / 0.1);
+}
+:root[data-theme="garden-journal"] :is(button, a)[data-variant] {
+  border-radius: 9px 11px 9px 11px;
+}
+
+/* ---------- Calendar: today is underlined in ink ---------- */
+:root[data-theme="garden-journal"] .rbc-date-cell.rbc-now .rbc-button-link {
+  font-weight: 700;
+  text-decoration: underline wavy hsl(var(--ring));
+  text-underline-offset: 4px;
+}
+
+/* ---------- Handwritten asides ---------- */
+:root[data-theme="garden-journal"] .jm-aside {
+  font-family: var(--font-accent);
+  font-size: 1.2rem;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---------- Motion: slow sway; stems draw themselves once ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="garden-journal"] .jm-art-enter {
+    animation: jm-garden-enter 900ms var(--ease-enter) both;
+  }
+  :root[data-theme="garden-journal"] .jm-art-idle {
+    transform-origin: 50% 100%;
+    animation: jm-garden-enter 900ms var(--ease-enter) both, jm-garden-sway 9s ease-in-out 1s infinite;
+  }
+  :root[data-theme="garden-journal"] :is(.jm-art-enter, .jm-art-idle, [data-theme-art="empty"]) .jm-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: jm-garden-draw 1.6s ease-out 200ms forwards;
+  }
+  :root[data-theme="garden-journal"] .jm-scene-drop {
+    animation: jm-garden-grow 1.4s var(--ease-enter) 400ms both;
+  }
+  :root[data-theme="garden-journal"] .jm-celebrate svg {
+    animation: jm-garden-bloom 680ms var(--ease-enter) both;
+  }
+}
+@keyframes jm-garden-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-garden-sway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(2deg); }
+}
+@keyframes jm-garden-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes jm-garden-grow {
+  from { opacity: 0; transform: translateY(14px) scaleY(0.6); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-garden-bloom {
+  0% { opacity: 0; transform: scale(0.4) rotate(-30deg); }
+  55% { opacity: 1; transform: scale(1.05) rotate(4deg); }
+  80% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+/* With reduced motion the drop scene is static (not shifted like Sweet Shop's). */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="garden-journal"] .jm-scene-drop { transform: none; }
+}
+:root[data-theme="garden-journal"] .jm-scene-drop { transform-box: fill-box; transform-origin: 50% 100%; }
+
+/* ---------- Picker miniature ---------- */
+[data-theme-scope="garden-journal"] .jm-mini-card { border-radius: 4px 6px 4px 6px; }
+[data-theme-scope="garden-journal"] .jm-mini-nav-active { border-radius: 6px 0 0 6px; margin-right: -0.5rem; }

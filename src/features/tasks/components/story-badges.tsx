@@ -58,7 +58,7 @@ export const TaskPriorityBadge = ({
   if (value === TaskPriority.NONE && !showNone) return null;
   const { icon: Icon, className: style } = PRIORITY_STYLE[value];
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold select-none", style, className)}>
+    <span data-priority={value} className={cn("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold select-none", style, className)}>
       <Icon className="size-3.5" aria-hidden />
       {PRIORITY_LABEL[value]}
       <span className="sr-only"> priority</span>

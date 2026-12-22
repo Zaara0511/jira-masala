@@ -7,6 +7,7 @@ import { useCurrentMember } from "@/features/members/api/use-current-member";
 import { WorkspacePermission } from "@/lib/rbac";
 
 import { PageLoader } from "@/components/page-loader";
+import { AppearanceSettings } from "@/components/themes/appearance-settings";
 import { PageError } from "@/components/page-error";
 
 export const WorkspaceIdSettingsClient = () => {
@@ -30,6 +31,9 @@ export const WorkspaceIdSettingsClient = () => {
         canInvite={can(WorkspacePermission.INVITE_MEMBERS)}
         canDelete={can(WorkspacePermission.DELETE)}
       />
+      <div className="mt-4">
+        <AppearanceSettings />
+      </div>
     </div>
   );
 };

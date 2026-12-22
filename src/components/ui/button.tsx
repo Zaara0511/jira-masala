@@ -48,6 +48,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
+        // Styling hooks for the artistic themes (no effect in Original).
+        data-variant={variant ?? "primary"}
+        data-size={size ?? "default"}
         ref={ref}
         {...props}
       />

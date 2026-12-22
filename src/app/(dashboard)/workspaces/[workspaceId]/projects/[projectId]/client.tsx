@@ -68,7 +68,7 @@ export const ProjectIdClient = () => {
         </TabsContent>
 
         <TabsContent value="health" className="mt-4">
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <ProjectHealth projectId={project.$id} showRisks={false} />
             <BottleneckPanel workspaceId={project.workspaceId} projectId={project.$id} showSnapshot={false} limit={5} />
           </div>
@@ -107,7 +107,7 @@ function ProjectSummary({ workspaceId, projectId, onOpen }: { workspaceId: strin
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border bg-card px-4 py-2.5 text-sm" role="group" aria-label="Project summary">
       <button type="button" onClick={() => onOpen("health")} className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         Health{" "}
-        <span className={cn("font-semibold tabular-nums", tone)}>
+        <span data-health-text={h.healthStatus} className={cn("font-semibold tabular-nums", tone)}>
           {h.isEmpty ? "no stories yet" : `${h.healthScore}/100 · ${h.healthStatus.replace(/_/g, " ").toLowerCase()}`}
         </span>
       </button>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { celebrateStoryDone } from "@/components/themes/celebrate";
 import {
   DragDropContext,
   Droppable,
@@ -169,14 +170,17 @@ export const DataKanban = ({
     });
 
     onChange(updatesPayload);
+    // Purely visual: a themed moment when a story lands in Done.
+    if (destStatus === TaskStatus.DONE && sourceStatus !== TaskStatus.DONE) celebrateStoryDone();
   }, [onChange]);
 
   return (
     <DragDropContext onBeforeCapture={onBeforeCapture} onDragEnd={onDragEnd}>
-      <div ref={boardRef} className="flex overflow-x-auto" style={{ minHeight: lockedHeight }}>
+      {/* relative: absolutely positioned children (screen-reader labels) stay inside the scroller instead of widening the page. */}
+      <div ref={boardRef} className="relative flex overflow-x-auto" style={{ minHeight: lockedHeight }}>
         {boards.map((board) => {
           return (
-            <div key={board} className="flex-1 mx-2 bg-muted p-1.5 rounded-md min-w-[200px]">
+            <div key={board} data-kanban-column={board} className="flex-1 mx-2 bg-muted p-1.5 rounded-md min-w-[200px]">
               <KanbanColumnHeader
                 board={board}
                 taskCount={tasks[board].length}

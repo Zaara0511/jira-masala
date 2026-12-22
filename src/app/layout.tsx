@@ -6,10 +6,20 @@ import { Toaster } from "@/components/ui/sonner";
 import { QueryProvider } from "@/components/query-provider";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { ThemeProvider } from "@/components/theme-provider";
+import { AppThemeProvider } from "@/components/themes/theme-context";
+import { ThemePicker } from "@/components/themes/theme-picker";
+import { themeFontVariables } from "@/lib/theme-fonts";
+import { themeBootScript } from "@/lib/themes";
 
 import "./globals.css";
+import "@/styles/themes/shared.css";
+import "@/styles/themes/sweet-shop.css";
+import "@/styles/themes/garden-journal.css";
+import "@/styles/themes/scrapbook-archive.css";
+import "@/styles/themes/creative-studio.css";
 
-const inter = Inter({ subsets: ["latin"] });
+// The variable lets the theme picker preview Original's type; it changes nothing else.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "Jira-Masala",
@@ -22,17 +32,24 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={cn(themeFontVariables, inter.variable)}>
+      <head>
+        {/* Sets data-theme/data-decor before first paint (no flash). See docs/themes-plan.md. */}
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
+      </head>
       <body
         className={cn(inter.className, "antialiased min-h-screen")}
       >
         <ThemeProvider>
-          <NuqsAdapter>
-            <QueryProvider>
-              <Toaster />
-              {children}
-            </QueryProvider>
-          </NuqsAdapter>
+          <AppThemeProvider>
+            <NuqsAdapter>
+              <QueryProvider>
+                <Toaster />
+                {children}
+                <ThemePicker />
+              </QueryProvider>
+            </NuqsAdapter>
+          </AppThemeProvider>
         </ThemeProvider>
       </body>
     </html>

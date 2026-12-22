@@ -9,7 +9,8 @@ interface StandloneLayoutProps {
 
 const StandloneLayout = ({ children }: StandloneLayoutProps) => {
   return ( 
-    <main className="bg-muted min-h-screen">
+    // data-auth-shell: the same full-page paper as the auth pages, in artistic themes.
+    <main data-auth-shell className="bg-muted min-h-screen">
       <div className="mx-auto max-w-screen-2xl p-4">
         <nav className="flex justify-between items-center h-[73px]">
           <Link href="/">

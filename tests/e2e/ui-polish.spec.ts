@@ -1,13 +1,21 @@
 import { expect, seedAlice, signIn, test } from "./fixtures";
 
+/** Original's dark mode, switched on through the theme picker (the account menu's one theme control). */
+async function chooseDarkMode(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: /Themes/ }).click();
+  await page.getByRole("dialog", { name: "Themes" }).getByRole("group", { name: "Light or dark" }).getByText("Dark", { exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+
 test.describe("UI polish and accessibility", () => {
-  test("dark mode can be switched on from the account menu and is remembered", async ({ page, context, emulator }) => {
+  test("dark mode can be switched on from the theme picker and is remembered", async ({ page, context, emulator }) => {
     const { workspace } = await seedAlice(emulator, context);
     await page.goto(`/workspaces/${workspace.$id}`);
     await expect(page.locator("html")).not.toHaveClass(/dark/);
 
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitemradio", { name: "Dark" }).click();
+    await chooseDarkMode(page);
     await expect(page.locator("html")).toHaveClass(/dark/);
 
     await page.reload();

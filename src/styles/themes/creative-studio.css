@@ -1,0 +1,226 @@
+/*
+ * Creative Studio: a design studio wall, confident and graphic.
+ * Light only. Palette and contrast checks: docs/themes-plan.md §3.
+ * Fonts: Bricolage Grotesque (headings, heavy and tight), Work Sans (body). No handwriting.
+ */
+
+:root[data-theme="creative-studio"],
+[data-theme-scope="creative-studio"] {
+  --background: 44.5 79.5% 92.4%;      /* #FBF3DC */
+  --foreground: 228 39.2% 20%;         /* #1F2747 */
+  --card: 48 100% 98%;                 /* #FFFDF5 */
+  --card-foreground: 228 39.2% 20%;
+  --popover: 48 100% 98%;
+  --popover-foreground: 228 39.2% 20%;
+  --primary: 225.5 30.8% 42%;          /* #4A5A8C, white text */
+  --primary-foreground: 0 0% 100%;
+  --primary-hover: 225 32.2% 34.1%;    /* #3B4973 */
+  --secondary: 45.3 67.1% 85.7%;       /* #F3E7C2 */
+  --secondary-foreground: 228 39.2% 20%;
+  --muted: 45.4 65.1% 87.6%;           /* #F4EACB */
+  --muted-foreground: 226.7 20.9% 42.2%; /* #555F82 */
+  --accent: 46.3 86% 72%;              /* butter #F5D97A */
+  --accent-foreground: 228 39.2% 20%;
+  --destructive: 15.3 72.5% 37.1%;     /* #A33D1A */
+  --destructive-foreground: 0 0% 100%;
+  --border: 45.6 44.4% 74.7%;          /* #D9CDA4 */
+  --input: 229.3 11.8% 53.3%;          /* #7A7F96 */
+  --ring: 15.6 70.8% 41.6%;            /* #B5461F */
+  --radius: 0rem;
+  --chart-1: 225.5 30.8% 42%;
+  --chart-2: 46.3 86% 72%;
+  --chart-3: 15.6 70.8% 41.6%;
+  --chart-4: 150 40% 32%;
+  --chart-5: 226 50% 77%;
+
+  --sidebar: 225.5 30.8% 42%;          /* #4A5A8C */
+  --sidebar-foreground: 44.5 79.5% 92.4%; /* #FBF3DC, 6.05:1 */
+  --sidebar-muted: 40 13.3% 82.4%;     /* #D8D4CC (approved fix), 4.54:1 */
+  --sidebar-ring: 44.5 79.5% 92.4%;
+
+  --badge-urgent-bg: #F8D3C8; --badge-urgent-fg: #96290F;
+  --badge-high-bg: #FADDB0;   --badge-high-fg: #7D4300;
+  --badge-medium-bg: #F5E08F; --badge-medium-fg: #5C4A00;
+  --badge-low-bg: #D7DFF3;    --badge-low-fg: #33447A;
+
+  --status-backlog: #33447A;  --status-backlog-bg: #D7DFF3;  --status-backlog-fg: #33447A;
+  --status-todo: #B5461F;     --status-todo-bg: #F8D3C8;     --status-todo-fg: #96290F;
+  --status-progress: #7A6000; --status-progress-bg: #F5E08F; --status-progress-fg: #5C4A00;
+  --status-review: #9A5400;   --status-review-bg: #FADDB0;   --status-review-fg: #7D4300;
+  --status-done: #2F6B4F;     --status-done-bg: #D3E8D6;     --status-done-fg: #255238;
+
+  --due-soon: #96290F;
+  --due-week: #7D4300;
+  --due-fortnight: #5C4A00;
+  --separator: #1F2747;
+  --chart-workload: #4A5A8C;
+  --chart-threshold: #B5461F;
+
+  --font-heading: var(--font-studio-heading), "Arial Black", sans-serif;
+  --font-body: var(--font-studio-body), ui-sans-serif, system-ui, sans-serif;
+  --font-accent: var(--font-studio-heading), sans-serif;
+  --preview-heading: "Arial Black", Arial, sans-serif;
+  --preview-body: ui-sans-serif, system-ui, sans-serif;
+
+  /* Motion: crisp slides, no bounce. */
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-lift: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="creative-studio"] {
+  color-scheme: light !important;
+}
+
+/* ---------- Type: heavy, tight, oversized titles ---------- */
+:root[data-theme="creative-studio"] :is(h1, h2, h3, .text-lg.font-semibold, .text-xl.font-semibold, .text-2xl, .text-3xl) {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+:root[data-theme="creative-studio"] [data-page-header] h1 {
+  font-size: 1.6rem;
+  line-height: 1;
+  text-transform: uppercase;
+}
+@media (min-width: 1024px) {
+  :root[data-theme="creative-studio"] [data-page-header] h1 { font-size: 2.75rem; }
+}
+
+/* ---------- Flat colour blocks ---------- */
+:root[data-theme="creative-studio"] [data-page-header] {
+  background-color: hsl(var(--accent));
+  padding-bottom: 0.875rem;
+  border-bottom: 2px solid hsl(var(--foreground));
+}
+:root[data-theme="creative-studio"] [data-page-header] .text-muted-foreground {
+  color: hsl(var(--foreground));
+}
+
+/* ---------- Square corners and 2px outlines ---------- */
+:root[data-theme="creative-studio"] :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, [data-story-card], [data-kanban-column], [role="dialog"], [role="menu"], [role="listbox"]) {
+  border-radius: 0;
+}
+:root[data-theme="creative-studio"] :is(.rounded-xl.border, .rounded-lg.border, [data-story-card], [data-kanban-column]):not(.border-none, .jm-option) {
+  border: 2px solid hsl(var(--foreground));
+  box-shadow: none;
+}
+:root[data-theme="creative-studio"] [data-story-card]:hover {
+  box-shadow: 4px 4px 0 hsl(var(--foreground));
+}
+:root[data-theme="creative-studio"] :is(button, a)[data-variant],
+:root[data-theme="creative-studio"] [role="tab"] {
+  border-radius: 0;
+}
+:root[data-theme="creative-studio"] :is(button, a):is([data-variant="primary"], [data-variant="secondary"], [data-variant="outline"], [data-variant="destructive"]) {
+  border: 2px solid hsl(var(--foreground));
+  box-shadow: none;
+}
+:root[data-theme="creative-studio"] :is(input, textarea, [role="combobox"]) {
+  border-width: 2px;
+}
+:root[data-theme="creative-studio"] [data-separator] > div {
+  opacity: 0.45;
+}
+
+/* ---------- Sidebar: blue block, butter for the active item ---------- */
+:root[data-theme="creative-studio"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--foreground));
+  box-shadow: 3px 3px 0 hsl(var(--foreground));
+  border-radius: 0;
+}
+:root[data-theme="creative-studio"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) :is(svg, .text-primary) {
+  color: hsl(var(--foreground));
+}
+/* Project and workspace tiles would vanish into the blue: make them butter blocks. */
+:root[data-theme="creative-studio"] [data-sidebar] .bg-blue-600 {
+  background-color: hsl(var(--accent));
+  color: hsl(var(--foreground));
+}
+/* The wordmark stays readable on the blue sidebar. */
+:root[data-theme="creative-studio"] [data-sidebar] svg[role="img"] tspan {
+  fill: hsl(var(--sidebar-foreground));
+}
+:root[data-theme="creative-studio"] [data-sidebar] [role="combobox"] {
+  border-color: hsl(var(--sidebar-foreground));
+}
+
+/* ---------- Numbered Kanban columns ---------- */
+:root[data-theme="creative-studio"] :has(> [data-kanban-column]) {
+  counter-reset: jm-column;
+}
+:root[data-theme="creative-studio"] [data-kanban-column] {
+  counter-increment: jm-column;
+}
+:root[data-theme="creative-studio"] [data-kanban-header] h2::before {
+  content: counter(jm-column, decimal-leading-zero) " ";
+  color: hsl(var(--ring));
+  font-weight: 800;
+}
+
+/* ---------- Calendar: today is a butter block ---------- */
+:root[data-theme="creative-studio"] .rbc-today { background-color: hsl(var(--accent)); }
+:root[data-theme="creative-studio"] .rbc-date-cell.rbc-now .rbc-button-link {
+  font-weight: 800;
+  color: hsl(var(--foreground));
+  background: hsl(var(--foreground));
+  color: hsl(var(--accent));
+  padding: 0 4px;
+}
+
+/* ---------- No handwriting: asides use the heading face ---------- */
+:root[data-theme="creative-studio"] .jm-aside {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: hsl(var(--foreground));
+}
+
+/* ---------- Motion: crisp slides, no bounce ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="creative-studio"] .jm-art-enter {
+    animation: jm-studio-slide 320ms var(--ease-enter) both;
+  }
+  :root[data-theme="creative-studio"] .jm-art-idle {
+    animation: jm-studio-slide 320ms var(--ease-enter) both;
+  }
+  :root[data-theme="creative-studio"] .jm-scene-drop {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: jm-studio-turn 700ms var(--ease-enter) 250ms both;
+  }
+  :root[data-theme="creative-studio"] .jm-celebrate svg {
+    animation: jm-studio-pop 600ms var(--ease-enter) both;
+  }
+  :root[data-theme="creative-studio"] [data-story-card] {
+    transition-duration: 120ms;
+  }
+}
+@keyframes jm-studio-slide {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-studio-turn {
+  from { opacity: 0; transform: rotate(-90deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-studio-pop {
+  0% { opacity: 0; transform: translateX(-16px) rotate(-45deg); }
+  45% { opacity: 1; transform: none; }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(10px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="creative-studio"] .jm-scene-drop { transform: none; }
+}
+
+/* ---------- Picker miniature ---------- */
+[data-theme-scope="creative-studio"] .jm-mini-card { border: 2px solid hsl(var(--foreground)); border-radius: 0; }
+[data-theme-scope="creative-studio"] .jm-mini-nav { background-color: hsl(var(--sidebar-foreground) / 0.5); border-radius: 0; }
+[data-theme-scope="creative-studio"] .jm-mini-nav-active { background-color: hsl(var(--accent)); }
+[data-theme-scope="creative-studio"] .jm-mini-button { border-radius: 0; border: 2px solid hsl(var(--foreground)); }
+[data-theme-scope="creative-studio"] .jm-mini-title { font-weight: 900; text-transform: uppercase; letter-spacing: -0.02em; }
+[data-theme-scope="creative-studio"] .jm-mini-badge,
+[data-theme-scope="creative-studio"] .jm-mini-badge-2 { border-radius: 0; }

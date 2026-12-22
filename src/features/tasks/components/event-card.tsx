@@ -47,7 +47,7 @@ export const EventCard = ({
 
   return (
     <div className="px-2 min-w-0">
-      <button type="button" onClick={onClick} className={cn(
+      <button type="button" onClick={onClick} data-status={status} className={cn(
         "w-full text-left p-1.5 text-xs bg-card text-card-foreground border rounded-md border-l-4 flex flex-col gap-y-1.5 cursor-pointer hover:opacity-75 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         statusColorMap[status]
       )}>

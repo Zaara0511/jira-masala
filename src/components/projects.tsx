@@ -36,15 +36,16 @@ export const Projects = () => {
         const isActive = pathname === href;
 
         return (
-          <Link href={href} key={project.$id}>
+          <Link href={href} key={project.$id} aria-current={isActive ? "page" : undefined}>
             <div
+              data-active={isActive ? "" : undefined}
               className={cn(
-                "flex items-center gap-2.5 p-2.5 rounded-md hover:opacity-75 transition cursor-pointer text-neutral-500",
+                "flex min-w-0 items-center gap-2.5 p-2.5 rounded-md hover:opacity-75 transition cursor-pointer text-neutral-500",
                 isActive && "bg-background shadow-sm hover:opacity-100 text-primary"
               )}
             >
               <ProjectAvatar image={project.imageUrl} name={project.name} />
-              <span className="truncate">{project.name}</span>
+              <span className="min-w-0 truncate" title={project.name}>{project.name}</span>
             </div>
           </Link>
         )

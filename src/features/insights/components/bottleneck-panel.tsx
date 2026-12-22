@@ -116,7 +116,7 @@ const FindingCard = ({ finding, workspaceId, defaultOpen }: { finding: Finding; 
       <summary className="flex cursor-pointer list-none items-start gap-2 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md [&::-webkit-details-marker]:hidden">
         <TriangleAlert className={cn("mt-0.5 size-4 shrink-0", finding.severity === "HIGH" ? "text-destructive" : "text-muted-foreground")} aria-hidden />
         <span className="min-w-0 flex-1 text-sm font-medium">{finding.title}</span>
-        <span className={cn("shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold", severity.className)}>
+        <span data-severity={finding.severity} className={cn("shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold", severity.className)}>
           {severity.label}
           <span className="sr-only"> severity</span>
         </span>
@@ -139,7 +139,7 @@ const FindingCard = ({ finding, workspaceId, defaultOpen }: { finding: Finding; 
                 <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-2.5 py-1.5">
                   <Link
                     href={`/workspaces/${workspaceId}/tasks/${task.id}`}
-                    className="min-w-0 flex-1 truncate font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                    className="min-w-[8rem] flex-1 truncate font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm" title={task.name}
                   >
                     {task.name}
                   </Link>

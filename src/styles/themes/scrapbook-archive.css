@@ -1,0 +1,226 @@
+/*
+ * Scrapbook Archive: a box of kept things under a desk lamp. Always dark.
+ * Palette and contrast checks: docs/themes-plan.md §3.
+ * Fonts: Instrument Serif (headings), Instrument Sans (body), Reenie Beanie (small asides only).
+ */
+
+:root[data-theme="scrapbook-archive"],
+[data-theme-scope="scrapbook-archive"] {
+  --background: 40 7% 8.4%;            /* #171614 */
+  --foreground: 40.7 53.8% 89.8%;      /* #F3EAD7 */
+  --card: 36 7.7% 12.7%;               /* #23211E */
+  --card-foreground: 40.7 53.8% 89.8%;
+  --popover: 36 7.7% 12.7%;
+  --popover-foreground: 40.7 53.8% 89.8%;
+  --primary: 9.3 75.5% 63.1%;          /* #E8705A, text #1B1210 */
+  --primary-foreground: 10.9 25.6% 8.4%;
+  --primary-hover: 10.7 81.1% 68.8%;   /* #F0866F */
+  --secondary: 34.3 8.6% 15.9%;        /* #2C2925 */
+  --secondary-foreground: 40.7 53.8% 89.8%;
+  --muted: 40 7.7% 15.3%;              /* #2A2824 */
+  --muted-foreground: 39.3 16.4% 65.3%; /* #B5AB98 */
+  --accent: 40 8.6% 17.1%;             /* #2F2C27 */
+  --accent-foreground: 40.7 53.8% 89.8%;
+  --destructive: 5.6 72.8% 62.5%;      /* #E5675A, dark text */
+  --destructive-foreground: 10.9 25.6% 8.4%;
+  --border: 37.5 7.5% 22%;             /* #3D3933 */
+  --input: 37.5 9.9% 47.5%;            /* #857C6D */
+  --ring: 47.2 79.6% 71.2%;            /* #F0D77B */
+  --radius: 0.375rem;
+  --chart-1: 9.3 75.5% 63.1%;
+  --chart-2: 47.2 79.6% 71.2%;
+  --chart-3: 219 61% 82%;
+  --chart-4: 110 40% 70%;
+  --chart-5: 30 85% 76%;
+
+  --sidebar: 30 7.4% 10.6%;            /* #1D1B19 */
+  --sidebar-foreground: 40.7 53.8% 89.8%;
+  --sidebar-muted: 39.3 16.4% 65.3%;
+  --sidebar-ring: 47.2 79.6% 71.2%;
+
+  --badge-urgent-bg: #4A201C; --badge-urgent-fg: #FFB4A6;
+  --badge-high-bg: #47301A;   --badge-high-fg: #F7C48B;
+  --badge-medium-bg: #403A1C; --badge-medium-fg: #F0D77B;
+  --badge-low-bg: #2A3344;    --badge-low-fg: #B4C8EE;
+
+  --status-backlog: #B4C8EE;  --status-backlog-bg: #2A3344;  --status-backlog-fg: #B4C8EE;
+  --status-todo: #FFB4A6;     --status-todo-bg: #4A201C;     --status-todo-fg: #FFB4A6;
+  --status-progress: #F0D77B; --status-progress-bg: #403A1C; --status-progress-fg: #F0D77B;
+  --status-review: #F7C48B;   --status-review-bg: #47301A;   --status-review-fg: #F7C48B;
+  --status-done: #A9D8A0;     --status-done-bg: #24362A;     --status-done-fg: #BFE3B4;
+
+  --due-soon: #FFB4A6;
+  --due-week: #F7C48B;
+  --due-fortnight: #F0D77B;
+  --separator: #4A453D;
+  --chart-workload: #E8705A;
+  --chart-threshold: #FF8A7A;
+
+  --font-heading: var(--font-archive-heading), Georgia, serif;
+  --font-body: var(--font-archive-body), ui-sans-serif, system-ui, sans-serif;
+  --font-accent: var(--font-archive-accent), cursive;
+  --preview-heading: Georgia, "Times New Roman", serif;
+  --preview-body: ui-sans-serif, system-ui, sans-serif;
+
+  /* Motion: paper settling into place. */
+  --ease-press: cubic-bezier(0.3, 0.7, 0.4, 1);
+  --ease-lift: cubic-bezier(0.3, 0.7, 0.4, 1);
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+:root[data-theme="scrapbook-archive"] {
+  color-scheme: dark !important;
+}
+
+/* ---------- Type ---------- */
+:root[data-theme="scrapbook-archive"] :is(h1, h2, h3, .text-lg.font-semibold, .text-xl.font-semibold, .text-2xl, .text-3xl) {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+:root[data-theme="scrapbook-archive"] [data-page-header] h1 {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+@media (min-width: 1024px) {
+  :root[data-theme="scrapbook-archive"] [data-page-header] h1 { font-size: 2.25rem; }
+}
+
+/* ---------- The desk: a little lamp light and paper fibre ---------- */
+:root[data-theme="scrapbook-archive"]:not([data-decor="off"]) :is(body, [data-auth-shell]) {
+  background-image:
+    radial-gradient(ellipse 70% 50% at 18% 0%, rgb(255 214 150 / 0.06), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .85 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-attachment: fixed, scroll;
+}
+:root[data-theme="scrapbook-archive"][data-decor="minimal"] :is(body, [data-auth-shell]) {
+  background-image: none;
+}
+:root[data-theme="scrapbook-archive"] [data-auth-shell] {
+  background-color: hsl(var(--background));
+}
+
+/* ---------- A thin red string as the divider ---------- */
+/* Section dividers only; inside story cards the quiet dotted rule stays. */
+:root[data-theme="scrapbook-archive"] [data-separator="horizontal"]:not([data-story-card] *) > div {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 4' preserveAspectRatio='none'%3E%3Cpath d='M0 2.2C20 1 40 3.2 60 2s40-1.4 60 .4' fill='none' stroke='%23C8463A' stroke-width='1.2'/%3E%3C/svg%3E") !important;
+  background-size: 100% 100% !important;
+  height: 4px !important;
+}
+
+/* ---------- Sidebar: the active item is a paper label ---------- */
+:root[data-theme="scrapbook-archive"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) {
+  background-color: #F3EAD7;
+  color: #1B1210;
+  box-shadow: 1px 2px 0 rgb(0 0 0 / 0.5);
+  border-radius: 2px;
+  transform: rotate(-0.6deg);
+}
+:root[data-theme="scrapbook-archive"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) :is(svg, .text-primary) {
+  color: #8A2F22;
+}
+
+/* ---------- Polaroid project cards and ticket-stub stats ---------- */
+:root[data-theme="scrapbook-archive"] [data-project-card] {
+  background-color: #F3EAD7;
+  color: #1B1210;
+  border: 0;
+  border-radius: 2px;
+  padding-bottom: 1.25rem;
+  box-shadow: 2px 3px 0 rgb(0 0 0 / 0.45);
+}
+:root[data-theme="scrapbook-archive"] li:nth-child(odd) > a > [data-project-card] { transform: rotate(-0.8deg); }
+:root[data-theme="scrapbook-archive"] li:nth-child(even) > a > [data-project-card] { transform: rotate(0.7deg); }
+:root[data-theme="scrapbook-archive"] [data-stat-strip] {
+  -webkit-mask: radial-gradient(circle 9px at 0 50%, #0000 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 50%, #0000 97%, #000) right / 51% 100% no-repeat;
+  mask: radial-gradient(circle 9px at 0 50%, #0000 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 50%, #0000 97%, #000) right / 51% 100% no-repeat;
+  border-style: dashed;
+}
+
+/* ---------- Taped modals ---------- */
+:root[data-theme="scrapbook-archive"]:not([data-decor="off"]) [role="dialog"]::before {
+  content: "";
+  position: absolute;
+  /* Inside the top edge: dialogs and sheets keep their own scrolling. */
+  top: 3px;
+  left: 50%;
+  width: 92px;
+  height: 22px;
+  margin-left: -46px;
+  transform: rotate(-2deg);
+  background: rgb(240 215 123 / 0.55);
+  clip-path: polygon(0 12%, 4% 0, 9% 10%, 15% 0, 85% 0, 91% 12%, 96% 0, 100% 14%, 100% 88%, 95% 100%, 90% 90%, 84% 100%, 16% 100%, 10% 90%, 5% 100%, 0 86%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ---------- Cards and the board ---------- */
+:root[data-theme="scrapbook-archive"] [data-story-card] {
+  border: 1px solid hsl(var(--border));
+  border-radius: 3px;
+  box-shadow: 1px 2px 0 rgb(0 0 0 / 0.4);
+}
+:root[data-theme="scrapbook-archive"] [data-story-card]:hover {
+  box-shadow: 2px 5px 6px rgb(0 0 0 / 0.45);
+}
+:root[data-theme="scrapbook-archive"] :is(button, a)[data-variant] {
+  border-radius: 3px;
+}
+
+/* ---------- Calendar: today is a stamped box ---------- */
+:root[data-theme="scrapbook-archive"] .rbc-date-cell.rbc-now .rbc-button-link {
+  font-weight: 700;
+  outline: 1.5px dashed hsl(var(--ring));
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ---------- Handwritten asides ---------- */
+:root[data-theme="scrapbook-archive"] .jm-aside {
+  font-family: var(--font-accent);
+  font-size: 1.35rem;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---------- Motion: paper settling into place ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="scrapbook-archive"] .jm-art-enter {
+    animation: jm-archive-settle 700ms var(--ease-enter) both;
+  }
+  :root[data-theme="scrapbook-archive"] .jm-art-idle {
+    transform-origin: 50% 0%;
+    animation: jm-archive-settle 700ms var(--ease-enter) both, jm-archive-drift 11s ease-in-out 900ms infinite;
+  }
+  :root[data-theme="scrapbook-archive"] .jm-scene-drop {
+    animation: jm-archive-slide 1s var(--ease-enter) 300ms both;
+  }
+  :root[data-theme="scrapbook-archive"] .jm-celebrate svg {
+    animation: jm-archive-stamp 620ms var(--ease-enter) both;
+  }
+}
+@keyframes jm-archive-settle {
+  from { opacity: 0; transform: translateY(-10px) rotate(-6deg); }
+  to { opacity: 1; transform: rotate(-1deg); }
+}
+@keyframes jm-archive-drift {
+  0%, 100% { transform: rotate(-1deg); }
+  50% { transform: rotate(1.2deg); }
+}
+@keyframes jm-archive-slide {
+  from { opacity: 0; transform: translateY(-40px) rotate(-4deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jm-archive-stamp {
+  0% { opacity: 0; transform: scale(1.6) rotate(-14deg); }
+  35% { opacity: 1; transform: scale(0.96) rotate(-6deg); }
+  55% { transform: scale(1) rotate(-6deg); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(-6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="scrapbook-archive"] .jm-scene-drop { transform: none; }
+}
+
+/* ---------- Picker miniature ---------- */
+[data-theme-scope="scrapbook-archive"] .jm-mini-card { border-radius: 1px; box-shadow: 1px 1px 0 rgb(0 0 0 / 0.5); }
+[data-theme-scope="scrapbook-archive"] .jm-mini-nav-active { background-color: #F3EAD7; border-radius: 1px; }
+[data-theme-scope="scrapbook-archive"] .jm-mini-button { border-radius: 2px; }
