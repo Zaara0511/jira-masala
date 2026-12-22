@@ -180,7 +180,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: T
           </TabsList>
           {canCreate && (
           <Button
-            onClick={open}
+            onClick={() => open()}
             size="sm"
             className="w-full lg:w-auto"
           >

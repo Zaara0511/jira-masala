@@ -55,7 +55,7 @@ export const KanbanColumnHeader = ({
           {taskCount}
         </div>
       </div>
-      <Button onClick={open} variant="ghost" size="icon" className="size-5" aria-label="New story">
+      <Button onClick={() => open(board)} variant="ghost" size="icon" className="size-5" aria-label={`New story in ${snakeCaseToTitleCase(board)}`}>
         <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
       </Button>
     </div>

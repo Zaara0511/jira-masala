@@ -6,6 +6,7 @@ import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { CreateTaskForm } from "./create-task-form";
+import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 
 interface CreateTaskFormWrapperProps {
   onCancel: () => void;
@@ -17,6 +18,8 @@ export const CreateTaskFormWrapper = ({
   const workspaceId = useWorkspaceId();
   // BUG-24: opened from a project page → that project is preselected.
   const currentProjectId = useProjectId();
+  // QA-8: a Kanban column's "+" preselects that column's status.
+  const { status: initialStatus } = useCreateTaskModal();
 
   const { data: projects, isLoading: isLoadingProjects } = useGetProjects({ workspaceId });
   const { data: members, isLoading: isLoadingMembers } = useGetMembers({ workspaceId });
@@ -53,6 +56,7 @@ export const CreateTaskFormWrapper = ({
       defaultProjectId={
         projectOptions?.some((p) => p.id === currentProjectId) ? currentProjectId : undefined
       }
+      defaultStatus={initialStatus ?? undefined}
     />
   );
 };

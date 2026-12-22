@@ -106,7 +106,7 @@ export const TaskList = ({ data, total }: TaskListProps) => {
             Stories ({total})
           </p>
           {canCreate && (
-            <Button variant="muted" size="icon" onClick={createTask} aria-label="New story">
+            <Button variant="muted" size="icon" onClick={() => createTask()} aria-label="New story">
               <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
             </Button>
           )}

@@ -40,6 +40,8 @@ interface CreateTaskFormProps {
   projectOptions: { id: string, name: string, imageUrl: string }[];
   memberOptions: { id: string, name: string, designation?: string }[];
   defaultProjectId?: string | null;
+  /** Preselected status, e.g. from a Kanban column's "+" (QA-8). */
+  defaultStatus?: TaskStatus;
 };
 
 import { Sparkles } from "lucide-react";
@@ -56,7 +58,7 @@ import { TaskPriority } from "../types";
 /** Point values and their meaning, from the shared scale. */
 const ESTIMATES = ESTIMATE_OPTIONS.map((o) => ({ value: o.value, label: o.label.split(" · ")[1] }));
 
-export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId }: CreateTaskFormProps) => {
+export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId, defaultStatus }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
   const { mutate, isPending } = useCreateTask();
   const { mutateAsync: addDependency } = useCreateDependency();
@@ -70,6 +72,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     defaultValues: {
       // BUG-24: opening the dialog from a project page preselects it.
       projectId: defaultProjectId ?? undefined,
+      status: defaultStatus,
     },
   });
 

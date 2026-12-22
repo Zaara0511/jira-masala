@@ -142,4 +142,20 @@ test.describe("QA bugs", () => {
     await expect(table.getByText("Mia's story")).toBeVisible();
     await expect(table.getByText("Alice's story")).toHaveCount(0);
   });
+
+  test("8. a column's + opens the form with that status; New does not reuse it", async ({ page, context, emulator }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { workspace, project } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=kanban`);
+
+    await page.locator("[data-kanban-column=IN_REVIEW]").getByRole("button", { name: /New story/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a story" });
+    await expect(dialog.getByRole("combobox").filter({ hasText: "In Review" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await expect(dialog.getByRole("combobox").filter({ hasText: "Select status" })).toBeVisible();
+    await expect(dialog.getByRole("combobox").filter({ hasText: "In Review" })).toHaveCount(0);
+  });
 });
