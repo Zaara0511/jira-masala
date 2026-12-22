@@ -655,17 +655,24 @@ const app = new Hono()
       const statusChanges = updatedTasks.filter((t) => before.get(t.$id)?.status !== t.status);
 
       if (statusChanges.length === 0) {
-        await createActivity({
-          databases,
-          workspaceId,
-          userId: user.$id,
-          userName: user.name,
-          userEmail: user.email,
-          eventCategory: EventCategory.TASKS,
-          action: EventAction.UPDATED,
-          entityType: "task",
-          description: `Reordered ${tasks.length} task(s)`
-        });
+        // G4: one entry per project, tagged with it, so a reorder inside a
+        // private project follows that project's visibility.
+        const countByProject = new Map<string, number>();
+        for (const t of tasksToUpdate) countByProject.set(t.projectId, (countByProject.get(t.projectId) ?? 0) + 1);
+        for (const [projectId, count] of Array.from(countByProject)) {
+          await createActivity({
+            databases,
+            workspaceId,
+            projectId,
+            userId: user.$id,
+            userName: user.name,
+            userEmail: user.email,
+            eventCategory: EventCategory.TASKS,
+            action: EventAction.UPDATED,
+            entityType: "task",
+            description: `Reordered ${count} task(s)`
+          });
+        }
       } else {
         await Promise.all(
           statusChanges.map((task) => {

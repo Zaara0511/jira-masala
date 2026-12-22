@@ -164,3 +164,21 @@ describe("G3: images", () => {
     expect(emulator.files.has("shared")).toBe(false); // last user gone: the file is removed
   });
 });
+
+describe("G4: activity without a project", () => {
+  it("a reorder is recorded against its project, so a private reorder stays private", async () => {
+    const w = world();
+    const s2 = seedTask({ workspaceId: w.ws, projectId: w.S.$id, assigneeId: w.patM.$id, name: "Second secret", position: 2000 });
+    const res = await call("/api/tasks/bulk-update", {
+      session: w.pat.session,
+      json: { tasks: [{ $id: w.s1.$id, status: "TODO", position: 3000 }, { $id: s2.$id, status: "TODO", position: 1000 }] },
+    });
+    expect(res.status).toBe(200);
+    const reorder = emulator.all("activities").find((a) => String(a.description).startsWith("Reordered"));
+    expect(reorder).toMatchObject({ projectId: w.S.$id, description: "Reordered 2 task(s)" });
+
+    const asMia = await call(`/api/activities?workspaceId=${w.ws}`, { session: w.mia.session });
+    expect(asMia.status).toBe(200);
+    expect(asMia.body.data.documents.some((a: { description?: string }) => a.description?.startsWith("Reordered"))).toBe(false);
+  });
+});
