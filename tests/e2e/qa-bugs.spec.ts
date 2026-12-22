@@ -274,4 +274,34 @@ test.describe("QA bugs", () => {
     await expect(dialog.getByRole("combobox").filter({ hasText: "Todo" })).toBeVisible();
     expect(problems).toEqual([]);
   });
+
+  test("13. auto-fill explains when there is no usable story or it fails, and keeps what was typed", async ({ page, context, emulator }) => {
+    const { workspace, project } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a story" });
+    const idea = dialog.getByPlaceholder(/driver registration/);
+    await dialog.getByLabel("Story Name").fill("My own title");
+
+    // The mock answers plain text to anything that is not "create a story ...".
+    await idea.fill("something vague");
+    await dialog.getByRole("button", { name: "Auto-fill" }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "Couldn't turn that into a story" })).toBeVisible();
+    await expect(idea).toHaveValue("something vague");
+    await expect(dialog.getByLabel("Story Name")).toHaveValue("My own title");
+
+    // A failed request.
+    await page.route("**/api/ai/chat", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "down" }) }));
+    await dialog.getByRole("button", { name: "Auto-fill" }).click();
+    await expect(dialog.getByRole("status").filter({ hasText: "Auto-fill isn't available right now" })).toBeVisible();
+    await expect(idea).toHaveValue("something vague");
+    await expect(dialog.getByLabel("Story Name")).toHaveValue("My own title");
+
+    // A usable story still fills the form and clears the note.
+    await page.unroute("**/api/ai/chat");
+    await idea.fill(`create a story named "Mocked title" in project "Project A" due 2031-01-02 status todo weight 3`);
+    await dialog.getByRole("button", { name: "Auto-fill" }).click();
+    await expect(dialog.getByLabel("Story Name")).toHaveValue("Mocked title");
+    await expect(dialog.getByRole("status").filter({ hasText: /Couldn't|isn't available/ })).toHaveCount(0);
+  });
 });

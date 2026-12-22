@@ -45,7 +45,7 @@ interface CreateTaskFormProps {
 };
 
 import { Sparkles } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { X } from "lucide-react";
@@ -77,6 +77,10 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
       name: "",
     },
   });
+
+  // QA-13: a short, friendly note when auto-fill gives no usable story or fails.
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const awaitingProposal = useRef(false);
 
   const {
     messages: aiMessages,
@@ -156,10 +160,37 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     }
   }, [aiMessages, form, projectOptions, memberOptions]);
 
+  // QA-13: when a request ends, say so if nothing usable came back. What the
+  // user typed (the idea and any form fields) is never cleared.
+  useEffect(() => {
+    if (!awaitingProposal.current) return;
+    if (aiStatus === "error") {
+      awaitingProposal.current = false;
+      setAiNotice("Auto-fill isn't available right now. Your text is kept, so you can try again or fill in the form yourself.");
+      return;
+    }
+    if (aiStatus !== "ready") return;
+    awaitingProposal.current = false;
+    const last = aiMessages[aiMessages.length - 1];
+    const usable =
+      last?.role === "assistant" &&
+      last.parts.some(
+        (part) =>
+          part.type === "tool-proposeStory" &&
+          (part.state === "input-available" || part.state === "output-available") &&
+          !!(part.input as { title?: string } | undefined)?.title?.trim(),
+      );
+    if (!usable) {
+      setAiNotice("Couldn't turn that into a story. Try describing it in one sentence, or fill in the form yourself.");
+    }
+  }, [aiStatus, aiMessages]);
+
   const handleGenerate = (e: React.MouseEvent) => {
     e.preventDefault();
 
     if (!aiPrompt.trim()) return;
+    setAiNotice(null);
+    awaitingProposal.current = true;
 
     sendMessage({
       text: `Use the proposeStory tool for this request. Do not use proposeStoryPlan.
@@ -246,6 +277,9 @@ Only propose the story so the form can be auto-filled.`,
                 {isGenerating ? "Generating..." : "Auto-fill"}
               </Button>
             </div>
+            <p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">
+              {aiNotice}
+            </p>
           </div>
         </section>
 
