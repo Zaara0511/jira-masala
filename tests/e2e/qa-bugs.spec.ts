@@ -1,4 +1,4 @@
-import { expect, seedAlice, test } from "./fixtures";
+import { expect, seedAlice, signIn, test } from "./fixtures";
 
 // Regression tests for docs/qa-bugs-plan.md. Each one failed before its fix.
 
@@ -93,5 +93,53 @@ test.describe("QA bugs", () => {
     await expect(page.locator("[data-rfd-droppable-id=TODO]").getByText("Stay put")).toBeVisible();
     await expect(page.locator("[data-rfd-droppable-id=IN_PROGRESS]").getByText("Stay put")).toHaveCount(0);
     expect((await emulator.all("tasks")).find((x) => x.name === "Stay put")?.status).toBe("TODO");
+  });
+
+  test("6. My Stories shows only my stories by default, with a clear Everyone choice", async ({ page, context, emulator }) => {
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    const mia = await emulator.user("Mia");
+    const miaM = await emulator.insert("members", { workspaceId: workspace.$id, userId: mia.$id, role: "MEMBER" });
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Alice's story" });
+    await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: miaM.$id, name: "Mia's story" });
+    const table = page.getByRole("table");
+
+    // From the sidebar: only Alice's stories, and the filter says so.
+    await page.goto(`/workspaces/${workspace.$id}`);
+    await page.getByRole("complementary").getByRole("link", { name: "My Stories" }).click();
+    await page.waitForURL(/\/tasks/);
+    await expect(table.getByText("Alice's story")).toBeVisible();
+    await expect(table.getByText("Mia's story")).toHaveCount(0);
+    const assignee = page.getByRole("combobox", { name: "Filter by assignee" });
+    await expect(assignee).toContainText("Alice (you)");
+
+    // Everyone: both, kept on refresh; Back returns to mine.
+    await assignee.click();
+    await page.getByRole("option", { name: "Everyone" }).click();
+    await expect(page).toHaveURL(/assigneeId=all/);
+    await expect(table.getByText("Mia's story")).toBeVisible();
+    await page.reload();
+    await expect(table.getByText("Mia's story")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Filter by assignee" })).toContainText("Everyone");
+    await page.goBack();
+    await expect(table.getByText("Mia's story")).toHaveCount(0);
+    await expect(table.getByText("Alice's story")).toBeVisible();
+
+    // A shared link to Mia's stories shows Mia's stories.
+    await page.goto(`/workspaces/${workspace.$id}/tasks?assigneeId=${miaM.$id}`);
+    await expect(table.getByText("Mia's story")).toBeVisible();
+    await expect(table.getByText("Alice's story")).toHaveCount(0);
+
+    // Home "View all" opens my stories.
+    await page.goto(`/workspaces/${workspace.$id}`);
+    await page.locator("[data-today]").getByRole("link", { name: /View all/ }).click();
+    await expect(table.getByText("Alice's story")).toBeVisible();
+    await expect(table.getByText("Mia's story")).toHaveCount(0);
+
+    // Mia sees only hers by default.
+    await context.clearCookies();
+    await signIn(context, emulator, mia.$id);
+    await page.goto(`/workspaces/${workspace.$id}/tasks`);
+    await expect(table.getByText("Mia's story")).toBeVisible();
+    await expect(table.getByText("Alice's story")).toHaveCount(0);
   });
 });

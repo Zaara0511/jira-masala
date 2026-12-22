@@ -36,18 +36,21 @@ import { useTaskFilters } from "../hooks/use-task-filters";
 import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 import { useCanCreateStories } from "../hooks/use-can-create-stories";
 import { useMoveTask, type MoveTaskInput } from "../api/use-move-task";
+import { useAssigneeFilter } from "../hooks/use-assignee-filter";
 
 const VIEW_STORAGE_KEY = "jm-task-view";
 const VIEWS = ["table", "kanban", "calendar"];
 
 interface TaskViewSwitcherProps {
   hideProjectFilter?: boolean;
+  /** My Stories: show the signed-in member's stories unless another assignee (or Everyone) is chosen. */
+  defaultToMine?: boolean;
 };
 
-export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) => {
+export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: TaskViewSwitcherProps) => {
+  const { queryAssigneeId: assigneeId, ready: assigneeReady } = useAssigneeFilter(defaultToMine);
   const [{
     status,
-    assigneeId,
     projectId,
     dueDate,
     weight,
@@ -113,9 +116,9 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
     offset: pageIndex * TABLE_PAGE_SIZE,
     sort: sortParam ?? undefined,
     order: orderParam ?? undefined,
-    enabled: isTable,
+    enabled: isTable && assigneeReady,
   });
-  const boardList = useGetTasks({ ...filters, enabled: !isTable });
+  const boardList = useGetTasks({ ...filters, enabled: !isTable && assigneeReady });
 
   // A link to a page past the end (e.g. ?page=3 with a narrower filter)
   // shows the last page instead of an empty one.
@@ -127,7 +130,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
   }, [isTable, tableTotal, page, setPage, tablePage.isPlaceholderData]);
   const active = isTable ? tablePage : boardList;
   const tasks = active.data;
-  const isLoadingTasks = active.isLoading;
+  const isLoadingTasks = active.isLoading || !assigneeReady;
   const isTasksError = active.isError;
   const refetchTasks = active.refetch;
 
@@ -187,7 +190,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter }: TaskViewSwitcherProps) =
           )}
         </div>
         <DottedSeparator className="my-4" />
-          <DataFilters hideProjectFilter={hideProjectFilter} />
+          <DataFilters hideProjectFilter={hideProjectFilter} defaultToMine={defaultToMine} />
         <DottedSeparator className="my-4" />
         {isLoadingTasks ? (
           <div className="w-full border rounded-lg h-[200px] flex flex-col items-center justify-center" role="status" aria-label="Loading stories">

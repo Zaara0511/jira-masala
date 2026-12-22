@@ -11,6 +11,9 @@ export const useTaskFilters = () => {
     dueDate: parseAsString,
     weight: parseAsString,
     priority: parseAsStringEnum(Object.values(TaskPriority)),
+  }, {
+    // Each filter change is a history entry, so Back undoes it (QA-6).
+    history: "push",
   });
 };
 

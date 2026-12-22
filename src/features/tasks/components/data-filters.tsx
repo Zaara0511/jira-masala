@@ -17,12 +17,15 @@ import {
 
 import { TaskPriority, TaskStatus } from "../types";
 import { useTaskFilters } from "../hooks/use-task-filters";
+import { EVERYONE, useAssigneeFilter } from "../hooks/use-assignee-filter";
 
 interface DataFiltersProps {
   hideProjectFilter?: boolean;
+  /** My Stories: no assignee in the URL means "me" (see useAssigneeFilter). */
+  defaultToMine?: boolean;
 };
 
-export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
+export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFiltersProps) => {
   const workspaceId = useWorkspaceId();
 
   const { data: projects, isLoading: isLoadingProjects } = useGetProjects({ workspaceId });
@@ -35,14 +38,18 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
     label: project.name,
   }));
 
-  const memberOptions = members?.documents.map((member) => ({
-    value: member.$id,
-    label: member.designation ? `${member.name} (${member.designation})` : member.name,
-  }));
+  const assignee = useAssigneeFilter(defaultToMine);
+
+  const memberOptions = members?.documents.map((member) => {
+    const name = member.$id === assignee.myId ? `${member.name} (you)` : member.name;
+    return {
+      value: member.$id,
+      label: member.designation ? `${name} (${member.designation})` : name,
+    };
+  });
 
   const [{
     status,
-    assigneeId,
     projectId,
     dueDate,
     weight,
@@ -51,10 +58,6 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
 
   const onStatusChange = (value: string) => {
     setFilters({ status: value === "all" ? null : value as TaskStatus });
-  };
-
-  const onAssigneeChange = (value: string) => {
-    setFilters({ assigneeId: value === "all" ? null : value as string });
   };
 
   const onProjectChange = (value: string) => {
@@ -91,17 +94,17 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
         </SelectContent>
       </Select>
       <Select
-        defaultValue={assigneeId ?? undefined}
-        onValueChange={(value) => onAssigneeChange(value)}
+        value={assignee.selectValue}
+        onValueChange={assignee.setAssignee}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by assignee">
           <div className="flex items-center pr-2">
             <UserIcon className="size-4 mr-2" />
-            <SelectValue placeholder="All assignees" />
+            <SelectValue placeholder="Everyone" />
           </div>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All assignees</SelectItem>
+          <SelectItem value={EVERYONE}>Everyone</SelectItem>
           <SelectSeparator />
           {memberOptions?.map((member) => (
             <SelectItem key={member.value} value={member.value}>
