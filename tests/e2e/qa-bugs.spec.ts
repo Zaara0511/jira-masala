@@ -214,4 +214,47 @@ test.describe("QA bugs", () => {
     await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table&status=IN_REVIEW`);
     await expect(page.getByRole("combobox").filter({ hasText: "In Review" })).toBeVisible();
   });
+
+  test("11. mentions work from the keyboard and tell screen readers what is active", async ({ page, context, emulator }) => {
+    const { workspace, project, member } = await seedAlice(emulator, context);
+    const alan = await emulator.user("Alan");
+    await emulator.insert("members", { workspaceId: workspace.$id, userId: alan.$id, role: "MEMBER" });
+    const story = await emulator.task({ workspaceId: workspace.$id, projectId: project.$id, assigneeId: member.$id, name: "Discuss" });
+    await page.goto(`/workspaces/${workspace.$id}/tasks/${story.$id}`);
+
+    const box = page.getByPlaceholder(/use @ to mention/);
+    await box.focus();
+    await page.keyboard.type("Hi @Al");
+    const list = page.getByRole("listbox", { name: "Mention a member" });
+    await expect(list.getByRole("option")).toHaveCount(2);
+    await expect(box).toHaveAttribute("aria-expanded", "true");
+    const first = list.getByRole("option").nth(0);
+    const second = list.getByRole("option").nth(1);
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await expect(box).toHaveAttribute("aria-activedescendant", (await first.getAttribute("id"))!);
+
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    await expect(first).toHaveAttribute("aria-selected", "false");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp"); // wraps to the last
+    await expect(second).toHaveAttribute("aria-selected", "true");
+    const chosen = (await second.textContent())!.replace(/^\w/, "").trim();
+    await page.keyboard.press("Enter");
+    await expect(list).toHaveCount(0);
+    await expect(box).toHaveValue(`Hi @${chosen} `);
+    await expect(box).toBeFocused();
+
+    // Escape closes; Enter then adds a new line; Tab selects.
+    await page.keyboard.type("and @A");
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(box).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Enter");
+    await expect(box).toHaveValue(new RegExp(`and @A\n$`));
+    await page.keyboard.type("@Ala");
+    await page.keyboard.press("Tab");
+    await expect(box).toHaveValue(/@Alan $/);
+  });
 });
