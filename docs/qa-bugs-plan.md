@@ -21,11 +21,11 @@ Re-read this file if the chat is compacted. Tick bugs off as they are fixed.
 ## Part 2: Medium priority
 - [x] 7. Status sorting: Backlog, Todo, In Progress, In Review, Done (and reverse), correct across pages.
 - [x] 8. Kanban "+": open the form with that column's status; the normal New button must not reuse an old status.
-- [ ] 9. Date picker: close after choosing, return focus to the button; a clear button on the due date filter only.
-- [ ] 10. Filters: "Clear filters" when any filter is on; status, assignee, project controlled and visibly reset; statuses in workflow order.
-- [ ] 11. Mentions: Up/Down, Enter/Tab select, Escape closes; Enter = new line when closed; highlight active person; screen-reader attributes.
-- [ ] 12. Story form: fix controlled/uncontrolled warnings; required fields still show errors.
-- [ ] 13. AI auto-fill: no usable story or failure → short friendly message, keep what was typed. Don't change the mock provider.
+- [x] 9. Date picker: close after choosing, return focus to the button; a clear button on the due date filter only.
+- [x] 10. Filters: "Clear filters" when any filter is on; status, assignee, project controlled and visibly reset; statuses in workflow order.
+- [x] 11. Mentions: Up/Down, Enter/Tab select, Escape closes; Enter = new line when closed; highlight active person; screen-reader attributes.
+- [x] 12. Story form: fix controlled/uncontrolled warnings; required fields still show errors.
+- [x] 13. AI auto-fill: no usable story or failure → short friendly message, keep what was typed. Don't change the mock provider.
 
 ## Part 3: Wording and small fixes
 - [ ] 14. Say "story" everywhere users see: toasts, activity, notifications, search, project health, AI suggestions. Don't rename code, routes or stored values.
@@ -49,3 +49,4 @@ Leave duplicate project names alone.
 
 ## Progress log
 - 2026-12-22: Bugs 1–8 fixed with regression tests (each shown failing on the old code). Bug 4: a hidden card can sit between visible neighbours, so the server now places moves (POST /api/tasks/:id/move). Bug 6: filter changes also push a history entry so Back undoes them.
+- 2026-12-22: Part 2 (bugs 7–13) fixed with regression tests. Bug 12 also made the create form's selects controlled, which Bug 13's auto-fill needs to show its values.
