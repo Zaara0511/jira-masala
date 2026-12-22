@@ -257,4 +257,21 @@ test.describe("QA bugs", () => {
     await page.keyboard.press("Tab");
     await expect(box).toHaveValue(/@Alan $/);
   });
+
+  test("12. the story form has no controlled/uncontrolled warnings and still shows required errors", async ({ page, context, emulator }) => {
+    const { workspace, project } = await seedAlice(emulator, context);
+    const problems: string[] = [];
+    page.on("console", (m) => { if (/uncontrolled|controlled input/i.test(m.text())) problems.push(m.text()); });
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a story" });
+    await dialog.getByRole("button", { name: "Create story" }).click();
+    await expect(dialog.getByText("Required").first()).toBeVisible();
+
+    await dialog.getByLabel("Story Name").fill("Typed name");
+    await dialog.getByRole("combobox").filter({ hasText: "Select status" }).click();
+    await page.getByRole("option", { name: "Todo" }).click();
+    await expect(dialog.getByRole("combobox").filter({ hasText: "Todo" })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
 });

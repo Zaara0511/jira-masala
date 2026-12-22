@@ -73,6 +73,8 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
       // BUG-24: opening the dialog from a project page preselects it.
       projectId: defaultProjectId ?? undefined,
       status: defaultStatus,
+      // QA-12: text inputs start controlled ("" rather than undefined).
+      name: "",
     },
   });
 
@@ -301,7 +303,7 @@ Only propose the story so the form can be auto-filled.`,
                           Status
                         </FormLabel>
                         <Select
-                          defaultValue={field.value}
+                          value={field.value ?? ""}
                           onValueChange={field.onChange}
                         >
                           <FormControl>
@@ -333,7 +335,7 @@ Only propose the story so the form can be auto-filled.`,
                           Project
                         </FormLabel>
                         <Select
-                          defaultValue={field.value}
+                          value={field.value ?? ""}
                           onValueChange={field.onChange}
                         >
                           <FormControl>
@@ -370,7 +372,7 @@ Only propose the story so the form can be auto-filled.`,
                           Assignee
                         </FormLabel>
                         <Select
-                          defaultValue={field.value}
+                          value={field.value ?? ""}
                           onValueChange={field.onChange}
                         >
                           <FormControl>
