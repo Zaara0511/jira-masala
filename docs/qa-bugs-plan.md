@@ -28,10 +28,10 @@ Re-read this file if the chat is compacted. Tick bugs off as they are fixed.
 - [x] 13. AI auto-fill: no usable story or failure → short friendly message, keep what was typed. Don't change the mock provider.
 
 ## Part 3: Wording and small fixes
-- [ ] 14. Say "story" everywhere users see: toasts, activity, notifications, search, project health, AI suggestions. Don't rename code, routes or stored values.
-- [ ] 15. Activity: "In Progress", not IN_PROGRESS, including old entries.
-- [ ] 16. Empty table: "No stories match these filters" only when a filter is on; else "No stories yet" with a create button if allowed.
-- [ ] 17. Delete dialogs: name the project or story; for a project, say stories, comments and notifications are deleted too, with the story count.
+- [x] 14. Say "story" everywhere users see: toasts, activity, notifications, search, project health, AI suggestions. Don't rename code, routes or stored values.
+- [x] 15. Activity: "In Progress", not IN_PROGRESS, including old entries.
+- [x] 16. Empty table: "No stories match these filters" only when a filter is on; else "No stories yet" with a create button if allowed.
+- [x] 17. Delete dialogs: name the project or story; for a project, say stories, comments and notifications are deleted too, with the story count.
 
 Leave duplicate project names alone.
 
@@ -50,3 +50,4 @@ Leave duplicate project names alone.
 ## Progress log
 - 2026-12-22: Bugs 1–8 fixed with regression tests (each shown failing on the old code). Bug 4: a hidden card can sit between visible neighbours, so the server now places moves (POST /api/tasks/:id/move). Bug 6: filter changes also push a history entry so Back undoes them.
 - 2026-12-22: Part 2 (bugs 7–13) fixed with regression tests. Bug 12 also made the create form's selects controlled, which Bug 13's auto-fill needs to show its values.
+- 2026-12-22: Part 3 (bugs 14–17) fixed with regression tests. Old activity/notification entries are reworded on display (formatActivityText); the Activity category 'tasks' shows as 'stories'.
