@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { EmulatorError } from "../emulator/appwrite-emulator";
 import { call, emulator, seedMember, seedProject, seedTask, seedUser, seedWorkspace, useEmulator } from "../support/api";
 
 useEmulator();
@@ -145,5 +146,61 @@ describe("7. sorting by status follows the workflow, across pages", () => {
     const desc = await readAll("desc");
     expect(desc).toEqual([...desc].sort((a, b) => workflow.indexOf(b) - workflow.indexOf(a)));
     expect(new Set(desc).size).toBe(5);
+  });
+});
+
+describe("Review 1: changing status with PATCH places the story last in its new column", () => {
+  it("a status change gets a fresh, highest position; other edits keep the position", async () => {
+    const w = board();
+    const t = (name: string, status: string, position: number) =>
+      seedTask({ workspaceId: w.ws, projectId: w.P.$id, assigneeId: w.miaM.$id, name, status, position });
+    t("Done A", "DONE", 1000);
+    t("Done B", "DONE", 2000);
+    const moving = t("Moving", "TODO", 2000); // same number as Done B
+
+    const res = await call(`/api/tasks/${moving.$id}`, { method: "PATCH", session: w.mia.session, json: { status: "DONE" } });
+    expect(res.status).toBe(200);
+    expect(column(w.ws, "DONE").map((x) => x.name)).toEqual(["Done A", "Done B", "Moving"]);
+    expect(isUnique(positionsOf(w.ws, "DONE"))).toBe(true);
+
+    const placed = Number(emulator.all("tasks").find((x) => x.$id === moving.$id)?.position);
+    expect((await call(`/api/tasks/${moving.$id}`, { method: "PATCH", session: w.mia.session, json: { name: "Renamed" } })).status).toBe(200);
+    expect((await call(`/api/tasks/${moving.$id}`, { method: "PATCH", session: w.mia.session, json: { status: "DONE" } })).status).toBe(200);
+    expect(Number(emulator.all("tasks").find((x) => x.$id === moving.$id)?.position)).toBe(placed);
+  });
+});
+
+describe("Review 2: an icon problem never fails a project or workspace deletion", () => {
+  it("if the icon-in-use lookup fails, the project is still deleted, activity is recorded and the file is kept", async () => {
+    const w = board();
+    const url = "http://appwrite.test/v1/storage/buckets/images/files/icon-1/view?project=test-project";
+    emulator.files.set("icon-1", { $id: "icon-1", bucketId: "images", name: "icon.png", mimeType: "image/png", sizeOriginal: 64, bytes: new Uint8Array(64) });
+    emulator.collection("projects").get(w.P.$id)!.imageUrl = url;
+    // The lookup lists workspaces by imageUrl; nothing else in a project delete lists that collection.
+    emulator.faults.push((method, path) =>
+      method === "GET" && path.endsWith("/collections/workspaces/documents")
+        ? new EmulatorError(500, "general_unknown", "lookup failed")
+        : null,
+    );
+
+    const res = await call(`/api/projects/${w.P.$id}`, { method: "DELETE", session: w.owner.session });
+    expect(res.status).toBe(200);
+    expect(emulator.all("projects").some((p) => p.$id === w.P.$id)).toBe(false);
+    expect(emulator.all("activities").some((a) => a.description === "Project deleted")).toBe(true);
+    expect(emulator.files.has("icon-1")).toBe(true); // kept when in doubt
+  });
+
+  it("the same holds for deleting a workspace", async () => {
+    const w = board();
+    const url = "http://appwrite.test/v1/storage/buckets/images/files/icon-2/view?project=test-project";
+    emulator.files.set("icon-2", { $id: "icon-2", bucketId: "images", name: "icon.png", mimeType: "image/png", sizeOriginal: 64, bytes: new Uint8Array(64) });
+    emulator.collection("workspaces").get(w.ws)!.imageUrl = url;
+    emulator.faults.push((method, path) =>
+      method === "GET" && path.endsWith("/collections/workspaces/documents") ? new EmulatorError(500, "general_unknown", "lookup failed") : null,
+    );
+    const res = await call(`/api/workspaces/${w.ws}`, { method: "DELETE", session: w.owner.session });
+    expect(res.status).toBe(200);
+    expect(emulator.all("workspaces").some((x) => x.$id === w.ws)).toBe(false);
+    expect(emulator.files.has("icon-2")).toBe(true);
   });
 });

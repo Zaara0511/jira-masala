@@ -57,11 +57,18 @@ async function deleteFileIfOurs(databases: Databases, storage: Storage | undefin
   const fileId = extractBucketFileId(imageUrl);
   if (!fileId) return;
   const urls = Array.from(new Set([String(imageUrl), buildBucketFileUrl(fileId)]));
-  const [projects, workspaces] = await Promise.all([
-    databases.listDocuments(DATABASE_ID, PROJECTS_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
-    databases.listDocuments(DATABASE_ID, WORKSPACES_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
-  ]);
-  if (projects.total > 0 || workspaces.total > 0) return;
+  // An icon problem must never fail the deletion it belongs to. If we cannot
+  // tell whether the file is still used, keep it.
+  try {
+    const [projects, workspaces] = await Promise.all([
+      databases.listDocuments(DATABASE_ID, PROJECTS_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
+      databases.listDocuments(DATABASE_ID, WORKSPACES_ID, [Query.equal("imageUrl", urls), Query.limit(1)]),
+    ]);
+    if (projects.total > 0 || workspaces.total > 0) return;
+  } catch (error) {
+    console.warn("[cascade] Could not check whether the image file is still used; keeping it", fileId, safeErrorSummary(error));
+    return;
+  }
   try {
     await storage.deleteFile(IMAGES_BUCKET_ID, fileId);
   } catch (error) {
