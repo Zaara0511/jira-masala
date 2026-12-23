@@ -66,6 +66,14 @@ In tests, an in-memory Appwrite emulator takes Appwrite's place and a scripted m
 
 **Testing against an in-memory Appwrite emulator.** Instead of a shared test database, the repository has a small Appwrite emulator (`tests/emulator/`) that answers the Appwrite calls the app makes, including its queries. All access rules live in the API layer, which is what the tests exercise. Unit and API tests send the app's Appwrite traffic to it inside the test process and refuse any other network call. The end-to-end tests build the app for production, start the emulator as a server, and drive Chromium with Playwright. With the scripted AI model, the whole suite runs without credentials or network access.
 
+## Design notes
+
+- [Roles and permissions](docs/RBAC_ARCHITECTURE.md)
+- [Story dependencies](docs/STORY_DEPENDENCY_ENGINE.md)
+- [Insights: bottlenecks, change impact and handover](docs/INSIGHTS.md)
+- [Workload scoring](docs/WORKLOAD_SCORING.md)
+- [Themes](docs/themes-plan.md)
+
 ## Run it locally
 
 You need Node.js 22 (or 20), npm and an Appwrite project with the app's database, collections and storage bucket.

@@ -22,8 +22,9 @@ Code:
 | When a story entered its status | Activity log: every status change stores `{previousStatus, newStatus}` with the story id. Kanban moves are recorded too (they were not before this change) |
 | Comments, threads and authors | Comments collection |
 | Workload score | `src/lib/workload.ts`, the same formula used everywhere ([WORKLOAD_SCORING.md](WORKLOAD_SCORING.md)) |
+| Recorded "blocked by" links | Dependencies collection ([STORY_DEPENDENCY_ENGINE.md](STORY_DEPENDENCY_ENGINE.md)) |
 
-**Not available, so never claimed:** dependencies between stories, sprints, time spent, and recorded decisions.
+**Not available, so never claimed:** sprints, time spent, and recorded decisions. A dependency that was never recorded is never assumed.
 
 ### Time in status
 
@@ -47,6 +48,8 @@ The thresholds live in `BOTTLENECK_RULES`.
 | Due but not started | In Backlog or To do and overdue, or due within 3 days | High if any is overdue |
 | Orphaned assignee | Open stories assigned to someone no longer in the workspace | High if any is overdue or due soon |
 
+From recorded dependencies it also reports blocked stories, key blockers, overdue blockers, the longest unfinished chain and unblocked stories not yet started (see [STORY_DEPENDENCY_ENGINE.md](STORY_DEPENDENCY_ENGINE.md)).
+
 Every finding returns:
 - evidence (facts you can check in the app);
 - the stories involved, linked;
@@ -65,7 +68,7 @@ When a reassignment, due-date, weight or status change is proposed, the preview 
   - stops being overdue;
   - enters the 3-day window while not started (labelled `estimate`);
   - deadline moves N days earlier or later.
-- **Limitations:** dependencies are not tracked, so effects on other stories are not calculated.
+- **Dependencies:** stories that wait on this one, directly and further down the chain, with a warning when a dependent is due before the new date. Effects further down are labelled estimates. See [STORY_DEPENDENCY_ENGINE.md](STORY_DEPENDENCY_ENGINE.md).
 
 Nothing is saved. The edit form still saves exactly as before.
 
@@ -84,7 +87,6 @@ For one member, optionally limited to one project, the brief shows:
 - Every endpoint requires a session (401) and membership of the workspace (403).
 - A project or member from another workspace is rejected with 400, and a missing story with 404.
 - Any workspace member may view insights and handovers. Every story and comment shown is already visible to workspace members.
-- All reads go through the user's session client, so Appwrite permissions apply as well.
 - The AI tools run the same checks and return an error instead of data when a check fails.
 
 ## AI assistant
@@ -101,7 +103,7 @@ For one member, optionally limited to one project, the brief shows:
 
 ## Deferred, with reasons
 
-- **Decision memory.** It needs a new Appwrite collection: a production schema change that should first go through the staging project ([STAGING_VERIFICATION_PLAN.md](STAGING_VERIFICATION_PLAN.md)). Inferring decisions from ordinary comments would make history up. Suggested design:
+- **Decision memory.** It needs a new Appwrite collection, a schema change. Inferring decisions from ordinary comments would make history up. Suggested design:
   - a `decisions` collection with `workspaceId`, `projectId`, `taskIds[]`, `title`, `reason`, `authorId`, `supersededBy`;
   - a "Mark as decision" action on a comment;
   - a `findDecisions` AI tool that searches only that collection.

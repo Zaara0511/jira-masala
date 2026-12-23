@@ -1,6 +1,7 @@
 import { expect, seedAlice, signIn, test } from "./fixtures";
 
-// Regression tests for docs/qa-bugs-plan.md. Each one failed before its fix.
+// Regression tests for the numbered QA bugs (browser side). Each one failed
+// before its fix; the test names describe the expected behaviour.
 
 test.describe("QA bugs", () => {
   test("1. the blocked count ignores linked stories from other projects", async ({ page, context, emulator }) => {

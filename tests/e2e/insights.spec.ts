@@ -28,8 +28,7 @@ test.describe("Insights: bottlenecks, handover, change impact", () => {
     // ...and opens it. KNOWN ISSUE (pre-existing, reproduced 5/10 on the
     // committed Phase 1 code; not caused by RBAC): on this page a client-side
     // navigation sometimes starts and never commits. Until it is fixed, the
-    // click is retried briefly so the suite stays deterministic. See
-    // docs/RBAC_IMPLEMENTATION_REPORT.md, "Known issues".
+    // click is retried briefly so the suite stays deterministic.
     await expect(async () => {
       await link.click();
       await expect(page).toHaveURL(new RegExp(`/tasks/${story.$id}`), { timeout: 2_000 });

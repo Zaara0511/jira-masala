@@ -1,9 +1,9 @@
 # Workload scoring (POT-01)
 
 The workload score is computed in one place, `computeWorkloadScore()` in
-`src/features/ai/server/tools.ts`. It is used by the AI assistant's
-`getMembersWithWorkload` tool and by Project Health. No other copy of the
-formula exists.
+`src/lib/workload.ts`. It is used by the AI assistant's
+`getMembersWithWorkload` tool, Project Health, the Bottleneck Detective,
+Change Impact and the Handover brief. No other copy of the formula exists.
 
 ## Formula
 
