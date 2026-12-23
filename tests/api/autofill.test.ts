@@ -299,7 +299,7 @@ describe("POST /api/ai/autofill: what is sent and logged", () => {
 
   it("logs only the provider, result type and time, never the idea, the answer or a key", async () => {
     const w = world();
-    process.env.GEMINI_API_KEY_FOR_TEST = "sk-test-should-never-appear";
+    process.env.GEMINI_API_KEY_FOR_TEST = "FAKE-VALUE-FOR-LOG-TEST";
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -314,7 +314,7 @@ describe("POST /api/ai/autofill: what is sent and logged", () => {
       expect.stringMatching(/^\[AI\] autofill provider=groq result=busy ms=\d+$/),
       expect.stringMatching(/^\[AI\] autofill provider=quick result=ok ms=\d+$/),
     ]);
-    for (const line of lines) expect(line).not.toMatch(/secret|launch|scripted|sk-test/i);
+    for (const line of lines) expect(line).not.toMatch(/secret|launch|scripted|fake-value/i);
   });
 });
 
