@@ -12,10 +12,24 @@ import { AUTH_COOKIE } from "@/features/auth/constants";
  */
 const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/oauth", "/privacy", "/terms"];
 
+/**
+ * Public by exact match only, never as a prefix. "/" is the public homepage:
+ * signed-out visitors see it, signed-in users are sent on to their workspace
+ * by the page itself (src/app/(home)/page.tsx).
+ */
+const PUBLIC_EXACT = ["/"];
+
+export function isPublicPath(pathname: string): boolean {
+  return (
+    PUBLIC_EXACT.includes(pathname) ||
+    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  );
+}
+
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+  if (isPublicPath(pathname)) {
     return NextResponse.next();
   }
 
