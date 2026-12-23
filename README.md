@@ -2,9 +2,9 @@
 
 Jira Masala is a project planning app for small teams: workspaces, projects and stories, viewed as a table, a Kanban board or a calendar. It adds a few things a plain tracker doesn't have, such as AI help to write stories, a clear "do this next" on the Home page, and project health checks.
 
-**Live demo: coming soon.**
+**Try it without an account:** the public homepage (`/`) has a demo with made-up data that runs only in your browser. Live site: coming soon.
 
-<!-- SCREENSHOT: Home page with the best next story -->
+![Home: the best next story, this week's progress and workspace numbers](docs/screenshots/home.jpg)
 
 ## What makes it different
 
@@ -15,10 +15,22 @@ Jira Masala is a project planning app for small teams: workspaces, projects and 
 - **An AI assistant.** A chat panel that reads the workspace through tools (projects, stories, members, workload, health, bottlenecks, dependencies) and proposes stories or changes for you to confirm.
 - **Roles and private projects.** Workspace roles (owner, admin, member, viewer), optional roles per project, and private projects that only their members can see.
 - **5 themes.** Original, plus four illustrated themes: Sweet Shop, Garden Journal, Scrapbook Archive and Creative Studio.
+- **A public homepage with a demo.** Visitors can drag stories, create one with Quick fill, watch the best next story change and try every theme, with no account. Nothing is sent or saved.
 
-<!-- SCREENSHOT: Create story with Auto-fill -->
-<!-- SCREENSHOT: Kanban board in an illustrated theme -->
-<!-- SCREENSHOT: Project health and risks -->
+## Screenshots
+
+All screenshots use made-up data.
+
+| | |
+|---|---|
+| ![The public homepage with the demo board](docs/screenshots/homepage.jpg) | ![The Kanban board](docs/screenshots/board.jpg) |
+| The public homepage and its demo | The Kanban board |
+| ![Create story after Auto-fill](docs/screenshots/autofill.jpg) | ![Project health and risks](docs/screenshots/health.jpg) |
+| Auto-fill (captured with the test suite's scripted model) | Project health and risks |
+| ![The board in the Sweet Shop theme](docs/screenshots/board-sweet-shop.jpg) | ![The theme picker](docs/screenshots/themes.jpg) |
+| The board in Sweet Shop | Choosing a theme |
+
+<img src="docs/screenshots/mobile-home.jpg" alt="Home on a phone" width="300">
 
 ## Architecture
 
@@ -106,7 +118,7 @@ npx playwright install chromium   # once, before the first E2E run
 npm run test:e2e       # production build, then Playwright (Chromium)
 ```
 
-Current counts: 312 unit tests and 248 API tests, plus 128 end-to-end tests. None of them need credentials or network access.
+Current counts: 342 unit tests and 248 API tests, plus 149 end-to-end tests. None of them need credentials or network access.
 
 Real-model checks for Auto-fill are kept separate and only run when you ask for them, with your own keys: `npx vitest run -c vitest.live.config.ts`.
 
@@ -122,6 +134,5 @@ GitHub Actions (`.github/workflows/ci.yml`) runs lint, the type check, unit and 
 
 ## What's next
 
-- A public homepage and a live demo
-- Screenshots in this README
+- A live site
 - A setup script for a new Appwrite project
