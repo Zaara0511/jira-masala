@@ -92,6 +92,39 @@ describe("POST /api/ai/autofill: access", () => {
     expect(sent).not.toContain(w.S.$id);
   });
 
+  it("returns only member IDs, only for projects the caller can create stories in; nothing about a hidden private project and no emails", async () => {
+    const w = world();
+    // Someone who is only on the private project (a viewer elsewhere).
+    const sam = seedUser("Sam Hidden");
+    const samM = emulator.insert("members", { workspaceId: w.ws, userId: sam.user.$id, role: "VIEWER" });
+    const grant = emulator.insert("projectMembers", {
+      $id: projectMembershipId(w.S.$id, samM.$id),
+      workspaceId: w.ws, projectId: w.S.$id, memberId: samM.$id, userId: sam.user.$id, role: "MEMBER",
+    });
+    mockAutofillQueue.push({ title: "Do it", description: "Text", acceptanceCriteria: [], estimate: 3, estimateReason: null, projectId: w.S.$id, assigneeId: samM.$id, dueDate: null, priority: null, status: null, question: null });
+    const res = await autofill(w.kabir.session, { workspaceId: w.ws, idea: "Fix login bug", currentProjectId: w.S.$id });
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(res.body);
+    // Kabir can create stories only in the public project.
+    expect(res.body.data.assignable).toEqual({ [w.P.$id]: expect.any(Array) });
+    for (const ids of Object.values(res.body.data.assignable as Record<string, unknown[]>)) {
+      for (const id of ids) expect(typeof id).toBe("string");
+    }
+    const memberIds = new Set(emulator.all("members").map((m) => m.$id));
+    expect(res.body.data.assignable[w.P.$id].every((id: string) => memberIds.has(id))).toBe(true);
+    // The hidden project, its name, its membership and its member list never
+    // appear. (Sam may still be listed under the public project: every
+    // workspace member can be assigned there, as POST /api/tasks allows.)
+    expect(text).not.toContain(w.S.$id);
+    expect(text).not.toContain("Secret");
+    expect(text).not.toContain(grant.$id);
+    expect(text).not.toContain("Sam Hidden");
+    expect(res.body.data.assigneeId).toBeNull();
+    expect(text.split(samM.$id).length - 1).toBe(1);
+    // No email address anywhere.
+    expect(text).not.toMatch(/@/);
+  });
+
   it("includes the private project for someone on it", async () => {
     const w = world();
     const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug", currentProjectId: w.S.$id });

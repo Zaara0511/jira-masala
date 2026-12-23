@@ -46,7 +46,7 @@ test.describe("Create Story auto-fill", () => {
 
     // Undo puts back what was there; a field I edited since is kept.
     await dialog.getByRole("button", { name: "Undo" }).click();
-    await expect(status(page)).toContainText("Auto-fill undone.");
+    await expect(status(page)).toContainText("Undone. Your own edits were kept.");
     await expect(dialog.getByRole("combobox").filter({ hasText: "Select assignee" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "3 points", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(description).toHaveValue(/More\.$/);
@@ -112,6 +112,7 @@ test.describe("Create Story auto-fill", () => {
 
     // Cancel: nothing changes, the text stays.
     await dialog.getByRole("button", { name: "Undo" }).click();
+    await expect(status(page)).toHaveText("Undone.");
     await runButton(page).click();
     await dialog.getByRole("button", { name: "Cancel auto-fill" }).click();
     await expect(status(page)).toContainText("Cancelled. Your text is kept.");

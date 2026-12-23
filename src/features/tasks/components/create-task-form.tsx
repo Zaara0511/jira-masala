@@ -249,9 +249,14 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   const handleUndo = () => {
     if (!undo) return;
     const nextAi = new Set(aiFieldsRef.current);
+    let keptEdits = false;
     applying.current = true;
     for (const field of Object.keys(undo.before) as AutofillField[]) {
-      if (!aiFieldsRef.current.has(field)) continue;
+      // A field edited since the fill stays as the user left it.
+      if (!aiFieldsRef.current.has(field)) {
+        keptEdits = true;
+        continue;
+      }
       form.setValue(field, toFormValue(field, undo.before[field]) as never, { shouldDirty: true });
       if (undo.aiBefore.has(field)) nextAi.add(field);
       else nextAi.delete(field);
@@ -261,7 +266,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     setOffers({});
     setExtras({ estimateReason: null, question: null });
     setUndo(null);
-    setAiNotice("Auto-fill undone.");
+    setAiNotice(keptEdits ? "Undone. Your own edits were kept." : "Undone.");
   };
 
   const acceptSuggestion = (field: AutofillField) => {
