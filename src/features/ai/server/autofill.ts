@@ -176,10 +176,13 @@ export interface AutofillContext {
   filledStatus: TaskStatus | null;
 }
 
+/** Placeholders some models write instead of null (Groq sends "null"). */
+const PLACEHOLDER = /^(?:null|none|n\/a|na|undefined|-)$/i;
+
 const text = (value: unknown, max: number) => {
   if (typeof value !== "string") return null;
   const clean = value.replace(/\s+/g, " ").trim();
-  return clean ? shorten(clean, max) : null;
+  return clean && !PLACEHOLDER.test(clean) ? shorten(clean, max) : null;
 };
 
 /**
@@ -197,13 +200,13 @@ export function cleanResult(raw: Partial<AutofillModelOutput>, ctx: AutofillCont
 
   const title = text(raw.title, Math.min(AUTOFILL_TITLE_MAX, MAX_STORY_NAME));
   const description =
-    typeof raw.description === "string" && raw.description.trim()
+    typeof raw.description === "string" && raw.description.trim() && !PLACEHOLDER.test(raw.description.trim())
       ? shorten(raw.description.trim(), MAX_STORY_DESCRIPTION - 600)
       : null;
   const acceptanceCriteria = (Array.isArray(raw.acceptanceCriteria) ? raw.acceptanceCriteria : [])
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim())
-    .filter((c) => c.length > 0 && c.length <= AUTOFILL_CRITERION_MAX)
+    .filter((c) => c.length > 0 && c.length <= AUTOFILL_CRITERION_MAX && !PLACEHOLDER.test(c))
     .slice(0, AUTOFILL_MAX_CRITERIA);
 
   const estimateOk = typeof raw.estimate === "number" && (ESTIMATE_SCALE as readonly number[]).includes(raw.estimate);
@@ -267,7 +270,9 @@ Fields:
 - dueDate: only if the idea states or clearly implies a date, as YYYY-MM-DD. "by Friday" means the next Friday on or after today; "end of month" means the last day of the current month. Never before today. Otherwise null.
 - priority: only if the idea states or clearly implies urgency or importance. Otherwise null.
 - status: only if the idea explicitly asks for one. Otherwise null.
-- question: null, unless the idea is too vague to understand. An idea that does not say what should change (such as "make the homepage nicer") is too vague: give only a title, leave description, acceptanceCriteria and estimate empty, and ask ONE short question.
+- question: usually null.
+  A short but clear idea (such as "Fix login bug") still gets a title, a short description, acceptanceCriteria and an estimate, written in general terms without specifics the idea does not give (no causes, screens, numbers or people). You may also ask ONE short question to learn more.
+  Only an idea with no clear task (such as "make the homepage nicer", which does not say what should change) gets only a title and ONE short question, with description, acceptanceCriteria and estimate left empty.
 
 Never invent people, dates, links, numbers or requirements the idea does not contain.
 Write title, description, acceptanceCriteria, estimateReason and question in the language the idea is written in.
@@ -296,7 +301,17 @@ export function buildAutofillPrompt(input: {
   return `Context:\n${JSON.stringify(context)}\n\n<idea>\n${idea}\n</idea>`;
 }
 
-type Outcome = "ok" | "quota" | "busy" | "timeout" | "unusable" | "permission" | "cancelled" | "failed";
+type Outcome =
+  | "ok"
+  | "quota"
+  | "busy"
+  | "timeout"
+  | "unusable"
+  | "network"
+  | "model_missing"
+  | "error"
+  | "permission"
+  | "cancelled";
 
 /** Seconds to wait from a Retry-After header or Google's retryDelay, if any. */
 function retryAfterMs(error: unknown): number | undefined {
@@ -309,9 +324,9 @@ function retryAfterMs(error: unknown): number | undefined {
 
 /** What a failed call means for the chain. */
 export function classifyFailure(error: unknown): { outcome: Outcome; retryAfterMs?: number } {
-  const e = error as { name?: string; message?: string; statusCode?: number };
+  const e = error as { name?: string; message?: string; statusCode?: number; code?: string; cause?: { code?: string } };
   const name = e?.name ?? "";
-  const msg = `${name} ${e?.message ?? ""}`.toLowerCase();
+  const msg = `${name} ${e?.message ?? ""} ${e?.code ?? ""} ${e?.cause?.code ?? ""}`.toLowerCase();
   const status = e?.statusCode;
   if (name === "AI_LoadAPIKeyError" || status === 401 || status === 403 || /permission_denied|api key not valid|invalid api key|incorrect api key|unauthorized/.test(msg)) {
     return { outcome: "permission" };
@@ -323,7 +338,15 @@ export function classifyFailure(error: unknown): { outcome: Outcome; retryAfterM
   if (name.includes("NoObjectGenerated") || name.includes("NoOutputGenerated") || name.includes("TypeValidation") || name.includes("JSONParse")) {
     return { outcome: "unusable" };
   }
-  return { outcome: "failed" };
+  // A missing or retired model, a network failure or anything else: the next
+  // provider may still work, so these move on too (only a refused key stops).
+  if (status === 404 || /\bnot[ _]found\b|is not supported for generatecontent|model_not_found|does not exist/.test(msg)) {
+    return { outcome: "model_missing" };
+  }
+  if (status === undefined && /fetch failed|cannot connect|network|econnreset|econnrefused|enotfound|eai_again|etimedout|socket|und_err/.test(msg)) {
+    return { outcome: "network" };
+  }
+  return { outcome: "error" };
 }
 
 /** A JSON object from raw model text, or null. */
@@ -546,7 +569,6 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
       if (outcome === "cancelled") return new Response(null, { status: 499 });
       // A refused key is a setup problem: say so rather than hide it.
       if (outcome === "permission") return fail("AI_KEY_REJECTED", provider.name);
-      if (outcome === "failed") return fail("FAILED", provider.name);
       if (outcome === "quota") cooldowns.set(provider.name, Date.now() + (wait ?? QUOTA_COOLDOWN_MS));
     }
     if (c.req.raw.signal.aborted) {

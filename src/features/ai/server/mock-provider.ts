@@ -48,7 +48,10 @@ export interface MockCall {
  */
 export const mockAutofillQueue: unknown[] = [];
 
-export type MockFailure = { mockError: "quota" | "busy" | "permission" | "unusable" | "hang"; retryAfterSeconds?: number };
+export type MockFailure = {
+  mockError: "quota" | "busy" | "permission" | "unusable" | "hang" | "network" | "notfound" | "error";
+  retryAfterSeconds?: number;
+};
 
 /** The most recent calls, for assertions in tests. */
 export const mockAiCalls: MockCall[] = [];
@@ -258,6 +261,13 @@ function mockFailure(failure: MockFailure): Error {
       return Object.assign(new Error("503 Service Unavailable: the model is overloaded"), { statusCode: 503 });
     case "permission":
       return Object.assign(new Error("403 PERMISSION_DENIED: API key not valid"), { statusCode: 403 });
+    case "network":
+      // What the AI SDK throws when fetch itself fails (no HTTP status).
+      return Object.assign(new Error("Cannot connect to API: fetch failed"), { name: "AI_APICallError", cause: { code: "ECONNRESET" } });
+    case "notfound":
+      return Object.assign(new Error("404 NOT_FOUND: models/retired-model is not found for API version v1beta"), { statusCode: 404 });
+    case "error":
+      return Object.assign(new Error("400 INVALID_ARGUMENT: request rejected"), { statusCode: 400 });
     default:
       return new Error(failure.mockError);
   }

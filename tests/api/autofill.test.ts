@@ -208,6 +208,31 @@ describe("POST /api/ai/autofill: every field is validated again", () => {
     expect(res.body.data.dueDate).toBe(addDaysToKey(today, 9));
   });
 
+  it("treats placeholder text such as \"null\" as empty (seen live from Groq)", async () => {
+    const w = world();
+    mockAutofillQueue.push(raw({ question: "null", estimateReason: "None", acceptanceCriteria: ["Login works", "N/A", " null "] }));
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(res.body.data).toMatchObject({ question: null, estimateReason: null, acceptanceCriteria: ["Login works"], title: "Fix the login bug" });
+  });
+
+  it("never lets ordinary words in the idea override the AI's points, date or priority", async () => {
+    const w = world();
+    process.env.AI_AUTOFILL_RATE_LIMIT = "50";
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["Show today's orders on the dashboard", { dueDate: null }],
+      ["Users earn 5 points for every referral", { estimate: 3 }],
+      ["Fix the Monday report email", { dueDate: addDaysToKey(today, 9) }],
+      ["Add a today button to the calendar", { dueDate: null }],
+      ["Fix bug where tasks due tomorrow are not highlighted", { dueDate: addDaysToKey(today, 9) }],
+      ["Send weekly digest every Friday", { dueDate: null, estimate: 5 }],
+    ];
+    for (const [idea, model] of cases) {
+      mockAutofillQueue.push(raw(model));
+      const res = await autofill(w.pat.session, { workspaceId: w.ws, idea });
+      expect(res.body.data, idea).toMatchObject({ source: "ai", ...model });
+    }
+  });
+
   it("applies the stated points and date to a saved answer too", async () => {
     const w = world();
     const due = addDaysToKey(today, 10);
@@ -437,6 +462,9 @@ describe("POST /api/ai/autofill: fallback order", () => {
     ["quota", { mockError: "quota", retryAfterSeconds: 30 }],
     ["busy", { mockError: "busy" }],
     ["unusable", { mockError: "unusable" }],
+    ["a network error", { mockError: "network" }],
+    ["a missing or retired model (404)", { mockError: "notfound" }],
+    ["an unexpected provider error", { mockError: "error" }],
   ])("moves from Gemini to Groq after %s", async (_name, failure) => {
     const w = world();
     mockAutofillQueue.push(failure, ok("From Groq"));
@@ -470,6 +498,34 @@ describe("POST /api/ai/autofill: fallback order", () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ source: "quick", title: "Write the New Year email", estimate: 3, description: null, acceptanceCriteria: [] });
     expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+  });
+
+  it("uses Quick fill after network, 404 and unexpected errors, and logs each result type", async () => {
+    const w = world();
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "info").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+    try {
+      for (const [first, second] of [["network", "notfound"], ["error", "network"], ["notfound", "error"]] as const) {
+        mockAutofillQueue.push({ mockError: first }, { mockError: second });
+        const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix the export, 3 points" });
+        expect(res.status).toBe(200);
+        expect(res.body.data).toMatchObject({ source: "quick", title: "Fix the export", estimate: 3 });
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    const results = lines.filter((l) => l.startsWith("[AI] autofill")).map((l) => l.replace(/ ms=\d+$/, ""));
+    expect(results).toEqual([
+      "[AI] autofill provider=gemini result=network",
+      "[AI] autofill provider=groq result=model_missing",
+      "[AI] autofill provider=quick result=ok",
+      "[AI] autofill provider=gemini result=error",
+      "[AI] autofill provider=groq result=network",
+      "[AI] autofill provider=quick result=ok",
+      "[AI] autofill provider=gemini result=model_missing",
+      "[AI] autofill provider=groq result=error",
+      "[AI] autofill provider=quick result=ok",
+    ]);
   });
 
   it("stops at a refused key: no backup, no Quick fill, a clear message", async () => {

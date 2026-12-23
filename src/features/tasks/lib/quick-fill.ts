@@ -9,9 +9,15 @@ import { AUTOFILL_TITLE_MAX, ESTIMATE_SCALE, shorten } from "./autofill";
  * match; anything unclear stays empty. It never writes a description,
  * acceptance criteria or an estimate the text does not state.
  *
- * Understood: due dates (today, tomorrow, by Friday, next week, end of
- * month, 28 December, 2026-12-28, "kal tak", "agle hafte"), priority
- * (urgent, asap, high/low priority), points (1, 2, 3, 5, 8, 13 only), the
+ * A date, priority or points count only when they are clearly an
+ * instruction (see PART_START below); words that describe the work ("Show
+ * today's orders", "users earn 5 points") set nothing and stay in the title.
+ *
+ * Understood: due dates (by/before/till/until/due + today, tomorrow, Friday,
+ * next week, end of month, 28 December, 2026-12-28; "kal tak", "agle hafte
+ * tak"; or one of those as its own part, "Fix login, tomorrow"), priority
+ * ("Urgent:", asap, or ", urgent" / ", high priority" as its own part),
+ * points (", 3 points", "(5 pts)", "estimate 3"; 1, 2, 3, 5, 8, 13 only), the
  * assignee ("assign to me", "mujhe assign karo", or one member's name) and
  * the project (one project's name). The title is the first sentence,
  * tidied and under 80 characters.
@@ -36,12 +42,22 @@ export interface QuickFillResult {
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-const LEAD = "(?:(?:by|due|on|before|till|until|for)\\s+)?";
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * A value counts only when it is clearly an instruction: after a deadline
+ * word, with "tak", or as its own part of the text (between commas,
+ * semicolons, colons, brackets, dashes or sentence ends). "Show today's
+ * orders", "tasks due tomorrow are not highlighted" and "users earn 5
+ * points" describe the work and set nothing.
+ */
+const PART_START = "(?<=^|[,;:(\\[\\n]|[.!?]\\s|\\s[-–—]\\s)\\s*";
+const PART_END = "(?=\\s*(?:$|[,;:()\\[\\]\\n]|[.!?](?:\\s|$)|[-–—]\\s))";
+const DATE = `(?:today|aaj(?:\\s+hi)?|tomorrow|kal|(?:this\\s+|next\\s+)?(?:${WEEKDAYS.join("|")})|next\\s+week|agle\\s+(?:hafte|week)|(?:the\\s+)?end\\s+of\\s+(?:the\\s+|this\\s+)?month|month[- ]end|mahine\\s+ke\\s+(?:end|aakhir)|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?)`;
+
 const weekdayOf = (key: string) => new Date(`${key}T12:00:00Z`).getUTCDay();
 const pad = (n: number) => String(n).padStart(2, "0");
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** One value if every match agrees, otherwise null (unclear). */
 function only<T>(values: T[]): T | null {
@@ -49,82 +65,96 @@ function only<T>(values: T[]): T | null {
   return unique.length === 1 ? unique[0] : null;
 }
 
-function findDates(lower: string, today: string): { key: string | null; phrases: RegExp[] } {
-  const found: string[] = [];
-  const phrases: RegExp[] = [];
-  let unclear = false;
-  const hit = (re: RegExp, key: string | null) => {
-    if (!re.test(lower)) return;
-    phrases.push(re);
-    if (key) found.push(key);
-    else unclear = true;
-  };
+type Range = [number, number];
+interface Found<T> {
+  value: T | null;
+  /** Where the instruction is, removed from the title only if it set the field. */
+  ranges: Range[];
+}
 
-  hit(new RegExp(`${LEAD}\\b(?:today|aaj(?: hi)?)\\b(?:\\s+tak)?`, "g"), today);
-  hit(new RegExp(`${LEAD}\\b(?:tomorrow|kal tak)\\b`, "g"), addDaysToKey(today, 1));
-  // "kal" alone means both yesterday and tomorrow.
-  if (/\bkal\b(?!\s+tak)/.test(lower)) unclear = true;
+/** Every match of each pattern, with its first group's text and its range. */
+function matches(idea: string, patterns: string[]): Array<{ text: string; range: Range }> {
+  const out: Array<{ text: string; range: Range }> = [];
+  for (const source of patterns) {
+    for (const m of idea.matchAll(new RegExp(source, "gi"))) {
+      out.push({ text: (m[1] ?? m[0]).toLowerCase().replace(/\s+/g, " ").trim(), range: [m.index!, m.index! + m[0].length] });
+    }
+  }
+  return out;
+}
 
+/** The date a phrase names, or null when it is unclear. */
+function resolveDate(text: string, today: string, withTak: boolean): string | null {
   const dow = weekdayOf(today);
-  const nextMonday = addDaysToKey(today, ((8 - dow) % 7) || 7);
-  hit(new RegExp(`${LEAD}\\b(?:next week|agle hafte|agle week)\\b(?:\\s+tak)?`, "g"), addDaysToKey(nextMonday, 4));
-
   const [y, m] = today.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  hit(new RegExp(`${LEAD}\\b(?:(?:the )?end of (?:the |this )?month|month[- ]end|mahine ke (?:end|aakhir) (?:tak)?)\\b`, "g"), `${y}-${pad(m)}-${pad(lastDay)}`);
-
+  if (/^(?:today|aaj(?: hi)?)$/.test(text)) return today;
+  if (text === "tomorrow") return addDaysToKey(today, 1);
+  // "kal" alone means both yesterday and tomorrow; "kal tak" is tomorrow.
+  if (text === "kal") return withTak ? addDaysToKey(today, 1) : null;
   // "next Friday" could mean this coming Friday or the one after.
-  if (/\bnext\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(lower)) unclear = true;
-  for (const [i, day] of WEEKDAYS.entries()) {
-    const re = new RegExp(`${LEAD}(?:this\\s+)?(?<!next\\s)\\b${day}\\b(?:\\s+tak)?`, "g");
-    hit(re, addDaysToKey(today, (i - dow + 7) % 7));
+  if (/^next (?!week)/.test(text)) return null;
+  const day = WEEKDAYS.indexOf(text.replace(/^this /, ""));
+  if (day >= 0) return addDaysToKey(today, (day - dow + 7) % 7);
+  if (/^(?:next week|agle (?:hafte|week))$/.test(text)) {
+    const nextMonday = addDaysToKey(today, ((8 - dow) % 7) || 7);
+    return addDaysToKey(nextMonday, 4);
   }
-
-  const monthDay = (monthText: string, day: number) => {
+  if (/month|mahine/.test(text)) return `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return isDateKey(text) ? text : null;
+  const named = text.match(new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTH})$`)) ?? text.match(new RegExp(`^(${MONTH}) (\\d{1,2})(?:st|nd|rd|th)?$`));
+  if (named) {
+    const [dayText, monthText] = /^\d/.test(named[1]) ? [named[1], named[2]] : [named[2], named[1]];
     const month = MONTHS.indexOf(monthText.slice(0, 3)) + 1;
-    let key = `${y}-${pad(month)}-${pad(day)}`;
+    let key = `${y}-${pad(month)}-${pad(Number(dayText))}`;
     if (!isDateKey(key)) return null;
-    if (key < today) key = `${y + 1}-${pad(month)}-${pad(day)}`;
+    if (key < today) key = `${y + 1}-${pad(month)}-${pad(Number(dayText))}`;
     return isDateKey(key) ? key : null;
-  };
-  for (const match of lower.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b`, "g"))) {
-    hit(new RegExp(`${LEAD}${escape(match[0])}`, "g"), monthDay(match[2], Number(match[1])));
-  }
-  for (const match of lower.matchAll(new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "g"))) {
-    hit(new RegExp(`${LEAD}${escape(match[0])}`, "g"), monthDay(match[1], Number(match[2])));
-  }
-  for (const match of lower.matchAll(/\b(\d{4}-\d{2}-\d{2})\b/g)) {
-    hit(new RegExp(`${LEAD}${escape(match[0])}`, "g"), isDateKey(match[1]) ? match[1] : null);
   }
   // 05/06 is 5 June or May 6 depending on the reader.
-  if (/\b\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?\b/.test(lower)) unclear = true;
+  return null;
+}
 
-  const key = unclear ? null : only(found);
-  return { key: key && key >= today ? key : null, phrases };
+function findDates(idea: string, today: string): Found<string> {
+  const hits = [
+    // "by Friday", "due 28 December", "due on Monday": ending its part.
+    ...matches(idea, [`\\b(?:by|before|till|until|due(?:\\s+(?:on|by|before))?)\\s+(${DATE})\\b${PART_END}`]).map((h) => ({ ...h, tak: false })),
+    // "kal tak", "friday tak", "agle hafte tak".
+    ...matches(idea, [`\\b(${DATE})\\s+tak\\b`]).map((h) => ({ ...h, tak: true })),
+    // Its own part at the start or the end: "Tomorrow: fix login", "Fix login, tomorrow".
+    ...matches(idea, [
+      `^\\s*(${DATE})\\b(?=\\s*(?:[,;:(\\n]|[-–—]\\s))`,
+      `(?<=[,;:(\\[\\n]|\\s[-–—])\\s*(${DATE})\\b(?=\\s*[)\\]]?\\s*[.!]?\\s*$)`,
+    ]).map((h) => ({ ...h, tak: false })),
+  ];
+  const keys = hits.map((h) => resolveDate(h.text, today, h.tak));
+  const key = keys.includes(null) ? null : only(keys);
+  const value = key && key >= today ? key : null;
+  return { value, ranges: hits.map((h) => h.range) };
 }
 
 type QuickPriority = QuickFillResult["priority"] & string;
-function findPriority(lower: string): { value: QuickPriority | null; phrases: RegExp[] } {
-  const found: QuickPriority[] = [];
-  const phrases: RegExp[] = [];
-  const hit = (re: RegExp, value: QuickPriority) => {
-    if (re.test(lower)) {
-      found.push(value);
-      phrases.push(re);
-    }
-  };
-  hit(/\b(?:urgent(?:ly)?|asap)\b(?:\s+hai)?/g, TaskPriority.URGENT);
-  hit(/\bhigh[- ]priority\b|\bpriority[:\s]+high\b/g, TaskPriority.HIGH);
-  hit(/\blow[- ]priority\b|\bpriority[:\s]+low\b/g, TaskPriority.LOW);
-  return { value: only(found), phrases };
+function findPriority(idea: string): Found<QuickPriority> {
+  const hits = matches(idea, [
+    // "Urgent: checkout crashes", "ASAP - fix login".
+    `^\\s*(urgent|asap)\\s*(?:[:!]|[-–—]\\s)`,
+    // "asap" is never part of the task itself.
+    `\\b(asap)\\b`,
+    // Its own part: ", urgent", "(high priority)", "priority: low", "urgent hai".
+    `${PART_START}(?:(?:this\\s+is|it'?s|make\\s+it|mark(?:\\s+it)?(?:\\s+as)?)\\s+)?(urgent(?:ly)?|high[- ]priority|priority[:\\s]+high|low[- ]priority|priority[:\\s]+low)(?:\\s+hai)?${PART_END}`,
+  ]);
+  const values = hits.map((h): QuickPriority => (/urgent|asap/.test(h.text) ? TaskPriority.URGENT : /high/.test(h.text) ? TaskPriority.HIGH : TaskPriority.LOW));
+  return { value: only(values), ranges: hits.map((h) => h.range) };
 }
 
-function findPoints(lower: string): { value: number | null; phrases: RegExp[] } {
-  const values: number[] = [];
-  const phrases = [/\b(\d{1,3})\s*(?:story\s+)?(?:points?|pts?|sp)\b/g, /\b(?:estimate|weight|points?)[:\s]+(\d{1,3})\b/g];
-  for (const re of phrases) for (const m of lower.matchAll(re)) values.push(Number(m[1]));
-  const value = only(values);
-  return { value: value !== null && (ESTIMATE_SCALE as readonly number[]).includes(value) ? value : null, phrases };
+function findPoints(idea: string): Found<number> {
+  const hits = matches(idea, [
+    // Its own part: ", 3 points", "(5 pts)", "; 13 story points".
+    `${PART_START}(\\d{1,3})\\s*(?:story\\s+)?(?:points?|pts?|sp)${PART_END}`,
+    // "estimate 3", "weight: 5", ending its part.
+    `\\b(?:estimate[ds]?|estimated\\s+at|weight|points?)[:\\s]+(\\d{1,3})(?:\\s*(?:story\\s+)?(?:points?|pts?|sp))?${PART_END}`,
+  ]);
+  const value = only(hits.map((h) => Number(h.text)));
+  return { value: value !== null && (ESTIMATE_SCALE as readonly number[]).includes(value) ? value : null, ranges: hits.map((h) => h.range) };
 }
 
 const ME_RE = /\b(?:assign(?:ed)?(?:\s+(?:it|this))?\s+to\s+(?:me|myself)|assign\s+me|(?:mujhe|mujhko|me\s+ko)\s+assign(?:\s+(?:karo|kar\s+do|kardo|karna))?)\b/;
@@ -133,52 +163,61 @@ const NAME_RES = [
   /\b([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*)?)\s+ko\s+assign(?:\s+(?:karo|kar\s+do|kardo|karna))?\b/giu,
 ];
 
-function findAssignee(idea: string, members: QuickFillInput["members"]): { id: string | null; phrases: RegExp[] } {
+function findAssignee(idea: string, members: QuickFillInput["members"]): Found<string> {
   const lower = idea.toLowerCase();
   const ids: string[] = [];
-  const phrases: RegExp[] = [];
+  const ranges: Range[] = [];
   if (ME_RE.test(lower)) {
-    phrases.push(new RegExp(ME_RE.source, "gi"));
+    for (const m of idea.matchAll(new RegExp(ME_RE.source, "gi"))) ranges.push([m.index!, m.index! + m[0].length]);
     const me = members.find((m) => m.isMe);
     ids.push(me ? me.id : "?");
   }
   // "assign to me and Anya": more than one person is not one clear match.
   if (/\bassign(?:ed)?(?:\s+(?:it|this))?\s+to\s+[\p{L}'-]+(?:\s+[\p{L}'-]+)?\s*(?:&|\band\b|\baur\b)\s*[\p{L}]/iu.test(idea)) ids.push("?");
   for (const re of NAME_RES) {
-    for (const match of lower.matchAll(re)) {
-      const words = match[1].trim().split(/\s+/);
+    for (const match of idea.matchAll(re)) {
+      const words = match[1].toLowerCase().trim().split(/\s+/);
       if (["me", "myself", "mujhe", "mujhko"].includes(words[0])) continue;
       const full = words.join(" ");
       const exact = members.filter((m) => m.name.toLowerCase() === full);
       const byFirst = members.filter((m) => m.name.toLowerCase().split(/\s+/)[0] === words[0]);
       const pick = exact.length === 1 ? exact : byFirst;
       ids.push(pick.length === 1 ? pick[0].id : "?");
-      phrases.push(new RegExp(escape(match[0]), "gi"));
+      ranges.push([match.index!, match.index! + match[0].length]);
     }
   }
   const id = only(ids);
-  return { id: id && id !== "?" ? id : null, phrases };
+  return { value: id && id !== "?" ? id : null, ranges };
 }
 
-function findProject(lower: string, projects: QuickFillInput["projects"]): { id: string | null; phrases: RegExp[] } {
+function findProject(idea: string, projects: QuickFillInput["projects"]): Found<string> {
+  const lower = idea.toLowerCase();
   const matches = projects
     .filter((p) => p.name.trim().length >= 3)
     .filter((p) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escape(p.name.trim().toLowerCase())}(?:$|[^\\p{L}\\p{N}])`, "u").test(lower));
   // "Mobile App Launch" wins over "Mobile App" when both appear in it.
   const best = matches.filter((p) => !matches.some((o) => o !== p && o.name.toLowerCase().includes(p.name.toLowerCase())));
-  if (best.length !== 1) return { id: null, phrases: [] };
-  const name = escape(best[0].name.trim().toLowerCase());
-  return { id: best[0].id, phrases: [new RegExp(`\\s*\\b(?:in|for|under)\\s+(?:the\\s+)?${name}(?:\\s+project)?\\b`, "gi")] };
+  if (best.length !== 1) return { value: null, ranges: [] };
+  const name = escape(best[0].name.trim());
+  const re = new RegExp(`\\s*\\b(?:in|for|under)\\s+(?:the\\s+)?${name}(?:\\s+project)?\\b`, "giu");
+  return { value: best[0].id, ranges: Array.from(idea.matchAll(re), (m): Range => [m.index!, m.index! + m[0].length]) };
 }
 
-/** First sentence without the phrases already turned into fields, tidied. */
-function titleFrom(idea: string, remove: RegExp[]): string | null {
-  const first = idea.split(/(?<=[.!?])\s+|\n/).map((s) => s.trim()).find(Boolean) ?? "";
-  let title = first;
-  for (const re of remove) title = title.replace(new RegExp(re.source, Array.from(new Set(`${re.flags}gi`)).join("")), " ");
-  title = title
-    .replace(/^\s*(?:urgent|asap|todo|fyi)\s*[:\-–]\s*/i, "")
-    .replace(/\s*,\s*(?:,\s*)+/g, ", ")
+/** The idea without the instructions that set a field: first sentence, tidied. */
+function titleFrom(idea: string, remove: Range[]): string | null {
+  let text = "";
+  let at = 0;
+  for (const [from, to] of [...remove].sort((a, b) => a[0] - b[0])) {
+    if (from > at) text += idea.slice(at, from);
+    text += " ";
+    at = Math.max(at, to);
+  }
+  text += idea.slice(at);
+  const first = text.split(/(?<=[.!?])\s+|\n/).map((s) => s.trim()).find(Boolean) ?? "";
+  let title = first
+    .replace(/\(\s*\)|\[\s*\]/g, " ")
+    .replace(/\s+([,;:])/g, "$1")
+    .replace(/[,;:](?:\s*[,;:])+/g, ",")
     .replace(/\s+/g, " ")
     .replace(/^[\s,;:–-]+|[\s,;:–\-.!]+$/g, "")
     .trim();
@@ -190,18 +229,21 @@ function titleFrom(idea: string, remove: RegExp[]): string | null {
 
 export function quickFill(input: QuickFillInput): QuickFillResult {
   const idea = input.idea.trim();
-  const lower = idea.toLowerCase();
-  const dates = findDates(lower, input.today);
-  const priority = findPriority(lower);
-  const points = findPoints(lower);
-  const assignee = findAssignee(idea, input.members);
-  const project = findProject(lower, input.projects);
+  const fields = {
+    dueDate: findDates(idea, input.today),
+    priority: findPriority(idea),
+    estimate: findPoints(idea),
+    assigneeId: findAssignee(idea, input.members),
+    projectId: findProject(idea, input.projects),
+  };
+  // Words leave the title only when they set a field.
+  const remove = Object.values(fields).flatMap((f) => (f.value !== null ? f.ranges : []));
   return {
-    title: titleFrom(idea, [...dates.phrases, ...priority.phrases, ...points.phrases, ...assignee.phrases, ...project.phrases]),
-    dueDate: dates.key,
-    priority: priority.value,
-    estimate: points.value,
-    assigneeId: assignee.id,
-    projectId: project.id,
+    title: titleFrom(idea, remove),
+    dueDate: fields.dueDate.value,
+    priority: fields.priority.value,
+    estimate: fields.estimate.value,
+    assigneeId: fields.assigneeId.value,
+    projectId: fields.projectId.value,
   };
 }

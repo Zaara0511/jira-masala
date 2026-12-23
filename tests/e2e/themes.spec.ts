@@ -267,16 +267,30 @@ test.describe("Artistic themes", () => {
     expect(await card.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
     expect(await card.locator("[data-story-card]").evaluate((el) => getComputedStyle(el).transform)).not.toBe("none");
 
-    const box = (await card.boundingBox())!;
-    const target = (await page.locator("[data-rfd-droppable-id=DONE]").boundingBox())!;
-    await page.mouse.move(box.x + 10, box.y + 5);
-    await page.mouse.down();
-    for (let i = 1; i <= 15; i++) await page.mouse.move(box.x + 10 + ((target.x - box.x) * i) / 15, box.y + 20);
-    await page.mouse.up();
-    // The tiny themed "done" moment appears, then removes itself (under 700 ms).
-    await expect(page.locator(".jm-celebrate")).toBeAttached({ timeout: 1000 });
+    // The themed "done" moment lives under 700 ms: note it the moment it appears.
+    await page.evaluate(() => {
+      const w = window as unknown as { __celebrated?: boolean };
+      new MutationObserver(() => {
+        if (document.querySelector(".jm-celebrate")) w.__celebrated = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const status = async () => (await emulator.all("tasks")).find((t) => t.name === "Move me")?.status;
+    // A drag that starts while the board is still settling can be ignored
+    // (seen 1 run in 3, the card stayed in Todo): drag again until it lands.
+    await expect(async () => {
+      if ((await status()) !== "DONE") {
+        const box = (await card.boundingBox())!;
+        const target = (await page.locator("[data-rfd-droppable-id=DONE]").boundingBox())!;
+        await page.mouse.move(box.x + 10, box.y + 5);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 14, box.y + 8);
+        for (let i = 1; i <= 15; i++) await page.mouse.move(box.x + 10 + ((target.x - box.x) * i) / 15, box.y + 20);
+        await page.mouse.up();
+      }
+      await expect.poll(status, { timeout: 2_000 }).toBe("DONE");
+    }).toPass({ timeout: 15_000 });
+    expect(await page.evaluate(() => (window as unknown as { __celebrated?: boolean }).__celebrated)).toBe(true);
     await expect(page.locator(".jm-celebrate")).toHaveCount(0, { timeout: 2000 });
-    await expect.poll(async () => (await emulator.all("tasks")).find((t) => t.name === "Move me")?.status).toBe("DONE");
   });
 
   test("Decorations: Minimal keeps the empty-state scene only; Off removes all artwork", async ({ page, context, emulator }) => {

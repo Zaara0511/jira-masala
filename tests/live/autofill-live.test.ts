@@ -76,6 +76,7 @@ describe.skipIf(withKeys.length === 0)(`real models (${withKeys.join(", ") || "n
   async function withLogs<T>(fn: () => Promise<T>) {
     const lines: string[] = [];
     const log = console.log;
+    const info = console.info;
     const error = console.error;
     const keep = (orig: typeof console.log) => (...args: unknown[]) => {
       const s = args.map(String).join(" ");
@@ -83,11 +84,13 @@ describe.skipIf(withKeys.length === 0)(`real models (${withKeys.join(", ") || "n
       else orig(...args);
     };
     console.log = keep(log);
+    console.info = keep(info);
     console.error = keep(error);
     try {
       return { value: await fn(), lines };
     } finally {
       console.log = log;
+      console.info = info;
       console.error = error;
     }
   }

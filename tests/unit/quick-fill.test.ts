@@ -23,32 +23,42 @@ const qf = (idea: string) => quickFill({ idea, today, projects, members });
 
 describe("Quick fill: due dates", () => {
   it.each([
-    ["Fix the export today", "2026-12-23"],
-    ["Fix the export tomorrow", "2026-12-24"],
+    ["Fix the export, today", "2026-12-23"],
+    ["Fix login, tomorrow", "2026-12-24"],
+    ["Tomorrow: fix login", "2026-12-24"],
     ["Ship the export by Friday", "2026-12-25"],
-    ["Ship the export on wednesday", "2026-12-23"],
+    ["Ship the export due on wednesday", "2026-12-23"],
     ["Ship the export by Monday", "2026-12-28"],
-    ["Ship the export next week", "2027-01-01"],
+    ["Ship the export before next week", "2027-01-01"],
     ["Close the books by end of month", "2026-12-31"],
-    ["Close the books end of the month", "2026-12-31"],
+    ["Close the books, end of the month", "2026-12-31"],
     ["Write the New Year email due 28 December", "2026-12-28"],
-    ["Plan the retro December 30th", "2026-12-30"],
-    ["Plan the kickoff 5 Jan", "2027-01-05"],
-    ["Plan the kickoff 2027-01-05", "2027-01-05"],
+    ["Write the New Year email, 3 points, due 28 December", "2026-12-28"],
+    ["Plan the retro until December 30th", "2026-12-30"],
+    ["Plan the kickoff till 5 Jan", "2027-01-05"],
+    ["Plan the kickoff (due 2027-01-05)", "2027-01-05"],
+    ["Fix the quota banner, assign to me, urgent, 5 points, due 2031-01-02", "2031-01-02"],
     ["Report bhejna kal tak", "2026-12-24"],
+    ["Kal tak report bhejna", "2026-12-24"],
     ["Report bhejna friday tak", "2026-12-25"],
-    ["Report bhejna agle hafte", "2027-01-01"],
+    ["Report bhejna agle hafte tak", "2027-01-01"],
   ])("%s → %s", (idea, key) => {
     expect(qf(idea).dueDate).toBe(key);
   });
 
   it.each([
-    ["Report bhejna kal", "kal is yesterday or tomorrow"],
-    ["Ship it next Friday", "this coming Friday or the one after"],
-    ["Ship it by Friday or Monday", "two different dates"],
-    ["Ship it on 05/06", "day/month order"],
-    ["Ship it on 31 February", "not a real date"],
-    ["Ship it on 2020-01-01", "in the past"],
+    ["Report bhejna, kal", "kal is yesterday or tomorrow"],
+    ["Ship it by next Friday", "this coming Friday or the one after"],
+    ["Ship it by Friday, due Monday", "two different dates"],
+    ["Ship it due 05/06", "day/month order"],
+    ["Ship it due 31 February", "not a real date"],
+    ["Ship it due 2020-01-01", "in the past"],
+    ["Show today's orders on the dashboard", "a word in the task"],
+    ["Fix the Monday report email", "a word in the task"],
+    ["Add a today button to the calendar", "a word in the task"],
+    ["Fix bug where tasks due tomorrow are not highlighted", "describes the bug"],
+    ["Send weekly digest every Friday", "a schedule, not a deadline"],
+    ["Fix the export today", "not a separate part"],
     ["Ship it soon", "no date"],
     ["Plan it for March", "no day"],
   ])("leaves it empty for %s (%s)", (idea) => {
@@ -61,13 +71,15 @@ describe("Quick fill: priority", () => {
     ["Urgent: checkout crashes", "URGENT"],
     ["Fix checkout asap", "URGENT"],
     ["Fix checkout, high priority", "HIGH"],
-    ["Fix checkout priority: low", "LOW"],
+    ["Fix checkout, priority: low", "LOW"],
     ["Fix checkout (low-priority)", "LOW"],
+    ["Fix login, urgent", "URGENT"],
+    ["Login fix karo, urgent hai", "URGENT"],
   ])("%s → %s", (idea, value) => {
     expect(qf(idea).priority).toBe(value);
   });
 
-  it.each(["Add a high resolution logo", "Low battery warning on Android", "Urgent fix, low priority", "Fix checkout"])("leaves it empty for %s", (idea) => {
+  it.each(["Add a high resolution logo", "Low battery warning on Android", "Urgent: fix checkout, low priority", "Fix checkout", "Remove the urgent badge from cards", "Show high priority tasks first", "Sort urgent stories to the top"])("leaves it empty for %s", (idea) => {
     expect(qf(idea).priority).toBeNull();
   });
 });
@@ -75,15 +87,16 @@ describe("Quick fill: priority", () => {
 describe("Quick fill: points", () => {
   it.each([
     ["Write the email, 3 points", 3],
-    ["Write the email 5 pts", 5],
+    ["Write the email (5 pts)", 5],
+    ["Write the email, estimate 8", 8],
     ["Write the email estimate 8", 8],
     ["Write the email, 13 story points", 13],
-    ["Write the email 1 point", 1],
+    ["Write the email; 1 point", 1],
   ])("%s → %s", (idea, value) => {
     expect(qf(idea).estimate).toBe(value);
   });
 
-  it.each(["Write the email, 4 points", "Write the email, 21 points", "Write the email, 3 points or 5 points", "Write 3 emails", "Write the email"])(
+  it.each(["Write the email, 4 points", "Write the email, 21 points", "Write the email, 3 points or 5 points", "Write 3 emails", "Write the email", "Users earn 5 points for every referral", "Show 3 points on the chart", "Give 2 points per review, assign to me"])(
     "leaves it empty for %s (off the scale, unclear or not stated)",
     (idea) => {
       expect(qf(idea).estimate).toBeNull();
@@ -142,6 +155,17 @@ describe("Quick fill: title", () => {
     ["Dark mode for settings page in Mobile App Launch", "Dark mode for settings page"],
     ["add export to csv. It should include all columns.", "Add export to csv"],
     ["  fix   the   flaky   test  ", "Fix the flaky test"],
+    ["Show today's orders on the dashboard", "Show today's orders on the dashboard"],
+    ["Users earn 5 points for every referral", "Users earn 5 points for every referral"],
+    ["Fix the Monday report email", "Fix the Monday report email"],
+    ["Add a today button to the calendar", "Add a today button to the calendar"],
+    ["Fix bug where tasks due tomorrow are not highlighted", "Fix bug where tasks due tomorrow are not highlighted"],
+    ["Send weekly digest every Friday", "Send weekly digest every Friday"],
+    ["Remove the urgent badge from cards", "Remove the urgent badge from cards"],
+    ["Fix login, tomorrow", "Fix login"],
+    ["Fix checkout (3 points)", "Fix checkout"],
+    ["Login fix karo, urgent hai", "Login fix karo"],
+    ["Kal tak report bhejna", "Report bhejna"],
   ])("%s → %s", (idea, title) => {
     expect(qf(idea).title).toBe(title);
   });
@@ -162,6 +186,20 @@ describe("Quick fill: title", () => {
     expect(result.estimate).toBeNull();
   });
 
+  it("sets nothing from ordinary words in the task", () => {
+    for (const idea of [
+      "Show today's orders on the dashboard",
+      "Users earn 5 points for every referral",
+      "Fix the Monday report email",
+      "Add a today button to the calendar",
+      "Fix bug where tasks due tomorrow are not highlighted",
+      "Send weekly digest every Friday",
+      "Remove the urgent badge from cards",
+    ]) {
+      expect(qf(idea), idea).toMatchObject({ dueDate: null, estimate: null, priority: null, title: idea });
+    }
+  });
+
   it("is the same on repeated calls (no hidden state)", () => {
     expect(qf("Fix checkout, assign to me")).toEqual(qf("Fix checkout, assign to me"));
     expect(qf("Fix checkout, assign to me").assigneeId).toBe("zara");
@@ -177,7 +215,12 @@ describe("classifyFailure", () => {
     expect(classifyFailure(Object.assign(new Error("Forbidden"), { statusCode: 403 })).outcome).toBe("permission");
     expect(classifyFailure(Object.assign(new Error("Invalid API key"), { statusCode: 401 })).outcome).toBe("permission");
     expect(classifyFailure(Object.assign(new Error("x"), { name: "AI_LoadAPIKeyError" })).outcome).toBe("permission");
-    expect(classifyFailure(Object.assign(new Error("bad schema"), { statusCode: 400 })).outcome).toBe("failed");
+    expect(classifyFailure(Object.assign(new Error("bad schema"), { statusCode: 400 })).outcome).toBe("error");
+    expect(classifyFailure(Object.assign(new Error("models/gemini-1.0 is not found"), { statusCode: 404 })).outcome).toBe("model_missing");
+    expect(classifyFailure(Object.assign(new Error("Cannot connect to API: fetch failed"), { name: "AI_APICallError" })).outcome).toBe("network");
+    expect(classifyFailure(new TypeError("fetch failed")).outcome).toBe("network");
+    expect(classifyFailure(Object.assign(new Error("getaddrinfo ENOTFOUND api.groq.com"), { code: "ENOTFOUND" })).outcome).toBe("network");
+    expect(classifyFailure(new Error("something odd")).outcome).toBe("error");
   });
 });
 
@@ -213,9 +256,12 @@ describe("auto-fill provider settings", () => {
     delete process.env.AI_CHAT_MODEL;
   });
 
-  it("tells the model to use stated points and to ask about vague ideas", () => {
+  it("tells the model to fill short but clear ideas, and to ask only when there is no clear task", () => {
     expect(AUTOFILL_SYSTEM_PROMPT).toContain('If the idea says "N points", use N.');
-    expect(AUTOFILL_SYSTEM_PROMPT).toMatch(/make the homepage nicer[^]*too vague[^]*leave description, acceptanceCriteria and estimate empty/);
+    expect(AUTOFILL_SYSTEM_PROMPT).toMatch(/short but clear[^]*"Fix login bug"[^]*title, a short description, acceptanceCriteria and an estimate/);
+    expect(AUTOFILL_SYSTEM_PROMPT).toMatch(/"Fix login bug"[^]*may also ask ONE short question/);
+    expect(AUTOFILL_SYSTEM_PROMPT).toMatch(/no clear task[^]*make the homepage nicer[^]*only a title and ONE short question/);
+    expect(AUTOFILL_SYSTEM_PROMPT).not.toContain("is too vague: give only a title");
   });
 
   it("follows AI_AUTOFILL_PROVIDERS and the per-provider model settings", () => {
