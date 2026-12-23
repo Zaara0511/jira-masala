@@ -31,10 +31,13 @@ export interface AutofillResult {
   question: string | null;
   /** Member IDs that can be assigned, per project the caller can create stories in. */
   assignable: Record<string, string[]>;
+  /** "ai" from a model (or its cached answer); "quick" from Quick fill, without AI. */
+  source?: "ai" | "quick";
 }
 
 export type AutofillErrorCode =
   | "AI_NOT_CONFIGURED"
+  | "AI_KEY_REJECTED"
   | "RATE_LIMITED"
   | "AI_QUOTA"
   | "AI_TIMEOUT"
@@ -48,6 +51,7 @@ export type AutofillErrorCode =
 
 export const AUTOFILL_MESSAGES: Record<AutofillErrorCode, string> = {
   AI_NOT_CONFIGURED: "Auto-fill isn't set up on this server yet. You can fill in the form yourself.",
+  AI_KEY_REJECTED: "The AI service refused this server's key. Ask your workspace admin to check the AI settings. You can fill in the form yourself.",
   RATE_LIMITED: "You've used Auto-fill a lot in the last minute. Wait a moment, then try again.",
   AI_QUOTA: "The AI service has reached its limit for now. Try again later, or fill in the form yourself.",
   AI_TIMEOUT: "Auto-fill took too long. Try again, or shorten your idea.",
@@ -62,6 +66,9 @@ export const AUTOFILL_MESSAGES: Record<AutofillErrorCode, string> = {
 
 /** The form fields auto-fill can touch (acceptance criteria live in the description). */
 export const AUTOFILL_FIELDS = ["name", "description", "projectId", "assigneeId", "dueDate", "priority", "weight", "status"] as const;
+export const QUICK_FILL_MESSAGE = "AI is unavailable right now, so I filled in what I could find in your text.";
+export const QUICK_FILL_EMPTY_MESSAGE = "AI is unavailable right now, and I couldn't find anything to fill in from your text.";
+
 export type AutofillField = (typeof AUTOFILL_FIELDS)[number];
 export type FieldValues = Partial<Record<AutofillField, unknown>>;
 

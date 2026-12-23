@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockAiCalls, mockAutofillQueue } from "@/features/ai/server/mock-provider";
-import { resetAutofillRateLimit } from "@/features/ai/server/autofill";
+import { autofillCacheSize, resetAutofillState } from "@/features/ai/server/autofill";
 import { projectMembershipId } from "@/lib/server/authz";
 import { todayKey, addDaysToKey } from "@/lib/dates";
 
@@ -10,20 +10,22 @@ import { call, emulator, seedMember, seedProject, seedUser, seedWorkspace, useEm
 useEmulator();
 
 const ENV = { AI_PROVIDER: "mock", ALLOW_MOCK_AI: "1" };
+const EXTRA_ENV = ["AI_AUTOFILL_RATE_LIMIT", "AI_AUTOFILL_TIMEOUT_MS", "AI_AUTOFILL_ATTEMPT_TIMEOUT_MS", "AI_AUTOFILL_PROVIDERS", "MOCK_AI_SLOW_MS"];
 beforeAll(() => Object.assign(process.env, ENV));
 afterAll(() => {
-  for (const k of [...Object.keys(ENV), "AI_AUTOFILL_RATE_LIMIT", "AI_AUTOFILL_TIMEOUT_MS", "MOCK_AI_SLOW_MS"]) delete process.env[k];
+  for (const k of [...Object.keys(ENV), ...EXTRA_ENV]) delete process.env[k];
 });
 beforeEach(() => {
-  resetAutofillRateLimit();
+  resetAutofillState();
   mockAutofillQueue.length = 0;
+  // The mock keeps the last 50 calls; start each test from empty.
+  mockAiCalls.length = 0;
   process.env.AI_PROVIDER = "mock";
   process.env.ALLOW_MOCK_AI = "1";
 });
 afterEach(() => {
-  delete process.env.AI_AUTOFILL_RATE_LIMIT;
-  delete process.env.AI_AUTOFILL_TIMEOUT_MS;
-  delete process.env.MOCK_AI_SLOW_MS;
+  for (const k of EXTRA_ENV) delete process.env[k];
+  vi.useRealTimers();
 });
 
 const today = todayKey("UTC");
@@ -53,8 +55,10 @@ function world() {
   return { owner, pat, kabir, vic, outsider, ws, ownerM, patM, kabirM, vicM, P, S, other, foreignProject };
 }
 
+/** Asks for a fresh answer by default; the cache tests pass fresh: false. */
 const autofill = (session: string, json: Record<string, unknown>, headers: Record<string, string> = {}) =>
-  call("/api/ai/autofill", { session, json, headers: { "x-timezone": "UTC", ...headers } });
+  call("/api/ai/autofill", { session, json: { fresh: true, ...json }, headers: { "x-timezone": "UTC", ...headers } });
+const providersCalled = (since: number) => mockAiCalls.filter((c) => c.kind === "autofill").slice(since).map((c) => c.provider);
 
 describe("POST /api/ai/autofill: access", () => {
   it("refuses someone outside the workspace (403) without calling the AI", async () => {
@@ -239,11 +243,11 @@ describe("POST /api/ai/autofill: every field is validated again", () => {
     expect(res.body.data.status).toBe("BACKLOG");
   });
 
-  it("answers an unusable reply with AI_UNUSABLE (422)", async () => {
+  it("falls back to Quick fill when both providers give unusable answers", async () => {
     const w = world();
     const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "this is unusable" });
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("AI_UNUSABLE");
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: "quick", title: "This is unusable", description: null, acceptanceCriteria: [], estimate: null });
   });
 
   it("asks one question when the idea is too vague", async () => {
@@ -293,18 +297,24 @@ describe("POST /api/ai/autofill: what is sent and logged", () => {
     expect(Object.keys(ctx.members[0]).sort()).toEqual(["id", "isMe", "jobTitle", "name"]);
   });
 
-  it("logs only the result type and time, never the idea or the reply", async () => {
+  it("logs only the provider, result type and time, never the idea, the answer or a key", async () => {
     const w = world();
+    process.env.GEMINI_API_KEY_FOR_TEST = "sk-test-should-never-appear";
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await autofill(w.pat.session, { workspaceId: w.ws, idea: "Secret plan for the launch party" });
-    await autofill(w.pat.session, { workspaceId: w.ws, idea: "Secret plan, unusable" });
-    const lines = [...info.mock.calls, ...error.mock.calls].map((args) => args.join(" ")).filter((l) => l.includes("autofill"));
-    expect(lines).toHaveLength(2);
-    for (const line of lines) {
-      expect(line).toMatch(/^\[AI\] autofill result=[a-z_]+ ms=\d+$/);
-      expect(line).not.toMatch(/secret|launch|scripted/i);
-    }
+    mockAutofillQueue.push({ mockError: "quota", retryAfterSeconds: 30 }, { mockError: "busy" });
+    await autofill(w.pat.session, { workspaceId: w.ws, idea: "Secret plan, quick fill please" });
+    delete process.env.GEMINI_API_KEY_FOR_TEST;
+    const lines = [...info.mock.calls, ...error.mock.calls, ...warn.mock.calls].map((args) => args.join(" ")).filter((l) => l.includes("autofill"));
+    expect(lines).toEqual([
+      expect.stringMatching(/^\[AI\] autofill provider=gemini result=ok ms=\d+$/),
+      expect.stringMatching(/^\[AI\] autofill provider=gemini result=quota ms=\d+$/),
+      expect.stringMatching(/^\[AI\] autofill provider=groq result=busy ms=\d+$/),
+      expect.stringMatching(/^\[AI\] autofill provider=quick result=ok ms=\d+$/),
+    ]);
+    for (const line of lines) expect(line).not.toMatch(/secret|launch|scripted|sk-test/i);
   });
 });
 
@@ -332,28 +342,38 @@ describe("POST /api/ai/autofill: limits and failures", () => {
     expect((await autofill(w.owner.session, { workspaceId: w.ws, idea: "Other user" })).status).toBe(200);
   });
 
-  it("times out with AI_TIMEOUT (504)", async () => {
+  it("keeps to 20 seconds in total: slow providers time out, then Quick fill answers", async () => {
     const w = world();
-    process.env.AI_AUTOFILL_TIMEOUT_MS = "1000";
-    process.env.MOCK_AI_SLOW_MS = "5000";
+    process.env.AI_AUTOFILL_TIMEOUT_MS = "2000";
+    process.env.AI_AUTOFILL_ATTEMPT_TIMEOUT_MS = "1200";
+    mockAutofillQueue.push({ mockError: "hang" }, { mockError: "hang" });
+    const before = autofillCalls();
     const started = Date.now();
-    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "slow idea" });
-    expect(res.status).toBe(504);
-    expect(res.body.code).toBe("AI_TIMEOUT");
-    expect(Date.now() - started).toBeLessThan(4000);
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Export stories to CSV by Friday" });
+    const took = Date.now() - started;
+    expect(res.status).toBe(200);
+    expect(res.body.data.source).toBe("quick");
+    expect(res.body.data.title).toBe("Export stories to CSV");
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+    expect(took).toBeGreaterThanOrEqual(1900);
+    expect(took).toBeLessThan(3500);
   });
 
-  it("says AI_NOT_CONFIGURED (503) when no key is set, without calling anyone", async () => {
+  it("with no keys at all, answers with Quick fill and calls nobody", async () => {
     const w = world();
-    const saved = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, GEMINI_API_KEY: process.env.GEMINI_API_KEY };
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
+    const saved = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, GEMINI_API_KEY: process.env.GEMINI_API_KEY, GROQ_API_KEY: process.env.GROQ_API_KEY };
+    for (const k of Object.keys(saved)) delete process.env[k];
+    delete process.env.AI_PROVIDER;
+    process.env.AI_AUTOFILL_RATE_LIMIT = "1";
     try {
-      for (const provider of ["openai", "gemini"]) {
-        process.env.AI_PROVIDER = provider;
-        const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
-        expect(res.status).toBe(503);
-        expect(res.body.code).toBe("AI_NOT_CONFIGURED");
+      for (let i = 0; i < 3; i++) {
+        // Not rate limited either: no AI is used.
+        const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix checkout, assign to me, urgent" });
+        // No project in the form, so no assignee or priority can be checked.
+        expect(res.status).toBe(200);
+        expect(res.body.data).toMatchObject({ source: "quick", title: "Fix checkout", assigneeId: null, priority: null });
+        const inProject = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix checkout, assign to me, urgent", currentProjectId: w.P.$id });
+        expect(inProject.body.data).toMatchObject({ source: "quick", assigneeId: w.patM.$id, priority: "URGENT", projectId: null });
       }
     } finally {
       Object.assign(process.env, Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== undefined)));
@@ -378,5 +398,212 @@ describe("POST /api/ai/autofill: limits and failures", () => {
     expect(Date.now() - started).toBeLessThan(3000);
     if (res instanceof Response) expect(res.status).toBe(499);
     await vi.waitFor(() => expect(info.mock.calls.flat().join(" ")).toMatch(/result=cancelled/));
+  });
+});
+
+describe("POST /api/ai/autofill: fallback order", () => {
+  const ok = (title: string) => ({ title, description: "Why.", acceptanceCriteria: ["Works"], estimate: 3, estimateReason: null, projectId: null, assigneeId: null, dueDate: null, priority: null, status: null, question: null });
+
+  it.each([
+    ["quota", { mockError: "quota", retryAfterSeconds: 30 }],
+    ["busy", { mockError: "busy" }],
+    ["unusable", { mockError: "unusable" }],
+  ])("moves from Gemini to Groq after %s", async (_name, failure) => {
+    const w = world();
+    mockAutofillQueue.push(failure, ok("From Groq"));
+    const before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: "ai", title: "From Groq" });
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+  });
+
+  it("moves on after a timeout", async () => {
+    const w = world();
+    process.env.AI_AUTOFILL_ATTEMPT_TIMEOUT_MS = "600";
+    mockAutofillQueue.push({ mockError: "hang" }, ok("From Groq"));
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(res.body.data).toMatchObject({ source: "ai", title: "From Groq" });
+  });
+
+  it("moves on when an answer has nothing usable after the checks", async () => {
+    const w = world();
+    mockAutofillQueue.push({ ...ok(""), title: null, description: "   ", question: null }, ok("From Groq"));
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(res.body.data.title).toBe("From Groq");
+  });
+
+  it("uses Quick fill when both providers fail", async () => {
+    const w = world();
+    mockAutofillQueue.push({ mockError: "busy" }, { mockError: "quota" });
+    const before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Write the New Year email, 3 points, due 28 December" });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: "quick", title: "Write the New Year email", estimate: 3, description: null, acceptanceCriteria: [] });
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+  });
+
+  it("stops at a refused key: no backup, no Quick fill, a clear message", async () => {
+    const w = world();
+    mockAutofillQueue.push({ mockError: "permission" }, ok("Should not be used"));
+    const before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe("AI_KEY_REJECTED");
+    expect(providersCalled(before)).toEqual(["gemini"]);
+    mockAutofillQueue.length = 0;
+  });
+
+  it("makes at most 2 AI calls per click, even with three providers", async () => {
+    const w = world();
+    process.env.AI_AUTOFILL_PROVIDERS = "gemini,groq,openai";
+    mockAutofillQueue.push({ mockError: "busy" }, { mockError: "busy" }, ok("Never reached"));
+    const before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Fix login bug" });
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+    expect(res.body.data.source).toBe("quick");
+    mockAutofillQueue.length = 0;
+  });
+
+  it("Cancel during the fallback stops everything: no further call, no Quick fill", async () => {
+    const w = world();
+    mockAutofillQueue.push({ mockError: "busy" }, { mockError: "hang" });
+    const app = (await import("@/server/app")).default;
+    const controller = new AbortController();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const before = autofillCalls();
+    const pending = app.request("http://localhost/api/ai/autofill", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: `cwa-jira-clone-session=${w.pat.session}` },
+      body: JSON.stringify({ workspaceId: w.ws, idea: "Fix login bug", fresh: true }),
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(providersCalled(before)).toEqual(["gemini", "groq"]));
+    controller.abort();
+    const res = await Promise.resolve(pending).catch((e: unknown) => e);
+    if (res instanceof Response) expect(res.status).toBe(499);
+    await vi.waitFor(() => expect(info.mock.calls.flat().join(" ")).toMatch(/provider=groq result=cancelled/));
+    expect(info.mock.calls.flat().join(" ")).not.toMatch(/provider=quick/);
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+  });
+});
+
+describe("POST /api/ai/autofill: quota waiting", () => {
+  const ok = (title: string) => ({ title, description: null, acceptanceCriteria: [], estimate: null, estimateReason: null, projectId: null, assigneeId: null, dueDate: null, priority: null, status: null, question: null });
+
+  it("skips a provider until its retry time, then tries it again", async () => {
+    const w = world();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    mockAutofillQueue.push({ mockError: "quota", retryAfterSeconds: 30 }, ok("Groq one"));
+    let before = autofillCalls();
+    await autofill(w.pat.session, { workspaceId: w.ws, idea: "First idea" });
+    expect(providersCalled(before)).toEqual(["gemini", "groq"]);
+
+    // Within 30 s: Gemini is skipped.
+    vi.setSystemTime(new Date("2026-12-23T10:00:20Z"));
+    mockAutofillQueue.push(ok("Groq two"));
+    before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Second idea" });
+    expect(res.body.data.title).toBe("Groq two");
+    expect(providersCalled(before)).toEqual(["groq"]);
+
+    // After 30 s: Gemini again.
+    vi.setSystemTime(new Date("2026-12-23T10:00:31Z"));
+    mockAutofillQueue.push(ok("Gemini back"));
+    before = autofillCalls();
+    expect((await autofill(w.pat.session, { workspaceId: w.ws, idea: "Third idea" })).body.data.title).toBe("Gemini back");
+    expect(providersCalled(before)).toEqual(["gemini"]);
+  });
+
+  it("waits 10 minutes when no retry time is given, and uses Quick fill when every provider is waiting", async () => {
+    const w = world();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    mockAutofillQueue.push({ mockError: "quota" }, { mockError: "quota" });
+    await autofill(w.pat.session, { workspaceId: w.ws, idea: "First idea here" });
+
+    vi.setSystemTime(new Date("2026-12-23T10:09:00Z"));
+    let before = autofillCalls();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Second idea here" });
+    expect(providersCalled(before)).toEqual([]);
+    expect(res.body.data).toMatchObject({ source: "quick", title: "Second idea here" });
+
+    vi.setSystemTime(new Date("2026-12-23T10:10:01Z"));
+    mockAutofillQueue.push(ok("Back"));
+    before = autofillCalls();
+    expect((await autofill(w.pat.session, { workspaceId: w.ws, idea: "Third idea here" })).body.data.title).toBe("Back");
+    expect(providersCalled(before)).toEqual(["gemini"]);
+  });
+});
+
+describe("POST /api/ai/autofill: saved answers", () => {
+  it("reuses the last answer for the same user, idea and form values within 10 minutes", async () => {
+    const w = world();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    const json = { workspaceId: w.ws, idea: "Fix login bug", fresh: false, filled: { status: "TODO" } };
+    let before = autofillCalls();
+    const first = await autofill(w.pat.session, json);
+    const second = await autofill(w.pat.session, { ...json, idea: "  fix   LOGIN bug " });
+    expect(second.body.data).toEqual(first.body.data);
+    expect(providersCalled(before)).toEqual(["gemini"]);
+
+    // Different form values: a new answer.
+    before = autofillCalls();
+    await autofill(w.pat.session, { ...json, filled: { status: "IN_REVIEW" } });
+    expect(providersCalled(before)).toEqual(["gemini"]);
+
+    // Try again always asks for a new one.
+    before = autofillCalls();
+    await autofill(w.pat.session, { ...json, fresh: true });
+    expect(providersCalled(before)).toEqual(["gemini"]);
+
+    // After 10 minutes: a new one.
+    vi.setSystemTime(new Date("2026-12-23T10:10:01Z"));
+    before = autofillCalls();
+    await autofill(w.pat.session, json);
+    expect(providersCalled(before)).toEqual(["gemini"]);
+  });
+
+  it("never shares an answer between users or workspaces", async () => {
+    const w = world();
+    const json = { workspaceId: w.ws, idea: "Fix login bug", fresh: false };
+    await autofill(w.pat.session, json);
+    let before = autofillCalls();
+    await autofill(w.kabir.session, json);
+    expect(providersCalled(before)).toEqual(["gemini"]);
+
+    // Same user, another workspace.
+    const p2 = seedProject(w.other.workspace.$id, "Other project");
+    seedMember(w.other.workspace.$id, w.pat.user, "MEMBER");
+    expect(p2).toBeTruthy();
+    before = autofillCalls();
+    await autofill(w.pat.session, { ...json, workspaceId: w.other.workspace.$id });
+    expect(providersCalled(before)).toEqual(["gemini"]);
+  });
+
+  it("checks a saved answer again: an assignee who lost access is dropped", async () => {
+    const w = world();
+    const json = { workspaceId: w.ws, idea: "Fix login bug, assign to Kabir", fresh: false, currentProjectId: w.P.$id };
+    const first = await autofill(w.pat.session, json);
+    expect(first.body.data.assigneeId).toBe(w.kabirM.$id);
+    emulator.collection("members").delete(w.kabirM.$id);
+    const before = autofillCalls();
+    const second = await autofill(w.pat.session, json);
+    expect(providersCalled(before)).toEqual([]);
+    expect(second.body.data.assigneeId).toBeNull();
+  });
+
+  it("stays small and removes expired answers", async () => {
+    const w = world();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    process.env.AI_AUTOFILL_RATE_LIMIT = "1000";
+    for (let i = 0; i < 5; i++) await autofill(w.pat.session, { workspaceId: w.ws, idea: `Idea number ${i}`, fresh: false });
+    expect(autofillCacheSize()).toBe(5);
+    vi.setSystemTime(new Date("2026-12-23T10:11:00Z"));
+    await autofill(w.pat.session, { workspaceId: w.ws, idea: "A later idea", fresh: false });
+    expect(autofillCacheSize()).toBe(1);
   });
 });

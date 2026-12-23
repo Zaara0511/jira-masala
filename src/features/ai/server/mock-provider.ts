@@ -36,13 +36,19 @@ export interface MockCall {
   lastUserText: string;
   /** "autofill" for structured calls; absent for chat calls. */
   kind?: "autofill";
+  /** Which auto-fill provider this mock stood in for (gemini, groq, ...). */
+  provider?: string;
 }
 
 /**
- * Raw model outputs the next auto-fill calls return instead of the script,
- * in order (API tests use it to simulate a model that misbehaves).
+ * What the next auto-fill calls do instead of the script, in order (API
+ * tests use it to simulate a model that misbehaves). Either a raw model
+ * output, or a failure: { mockError: "quota" | "busy" | "permission" |
+ * "unusable" | "hang", retryAfterSeconds? }.
  */
 export const mockAutofillQueue: unknown[] = [];
+
+export type MockFailure = { mockError: "quota" | "busy" | "permission" | "unusable" | "hang"; retryAfterSeconds?: number };
 
 /** The most recent calls, for assertions in tests. */
 export const mockAiCalls: MockCall[] = [];
@@ -115,15 +121,15 @@ function earlierToolResult(prompt: LanguageModelV4CallOptions["prompt"], toolNam
   return null;
 }
 
-export function createMockModel(): LanguageModelV4 {
+export function createMockModel(name = "mock"): LanguageModelV4 {
   return {
     specificationVersion: "v4",
-    provider: "mock",
+    provider: name,
     modelId: "mock-scripted",
     supportedUrls: {},
     async doGenerate(options: LanguageModelV4CallOptions) {
       if (options.responseFormat?.type !== "json") throw new Error("doGenerate is only used for structured output");
-      return mockAutofill(options);
+      return mockAutofill(options, name);
     },
     async doStream(options: LanguageModelV4CallOptions) {
       const prompt = options.prompt;
@@ -241,11 +247,36 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0]?.toLowerCase() ?
  * It deliberately follows instructions in the idea (a real model might), so
  * tests can prove the server still drops anything not allowed.
  */
-async function mockAutofill(options: LanguageModelV4CallOptions) {
+/** Errors shaped like the real providers' (status code, Google's retryDelay). */
+function mockFailure(failure: MockFailure): Error {
+  switch (failure.mockError) {
+    case "quota": {
+      const delay = failure.retryAfterSeconds !== undefined ? `, "retryDelay": "${failure.retryAfterSeconds}s"` : "";
+      return Object.assign(new Error(`429 RESOURCE_EXHAUSTED: {"error": {"status": "RESOURCE_EXHAUSTED"${delay}}}`), { statusCode: 429 });
+    }
+    case "busy":
+      return Object.assign(new Error("503 Service Unavailable: the model is overloaded"), { statusCode: 503 });
+    case "permission":
+      return Object.assign(new Error("403 PERMISSION_DENIED: API key not valid"), { statusCode: 403 });
+    default:
+      return new Error(failure.mockError);
+  }
+}
+
+const waitForAbort = (signal: AbortSignal | undefined, ms: number) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(signal.reason ?? new Error("aborted"));
+    });
+  });
+
+async function mockAutofill(options: LanguageModelV4CallOptions, provider: string) {
   const prompt = options.prompt;
   const system = prompt.filter((m) => m.role === "system").map((m) => String(m.content)).join("\n");
   const userText = textOf([...prompt].reverse().find((m) => m.role === "user"));
-  mockAiCalls.push({ system, lastUserText: userText, kind: "autofill" });
+  mockAiCalls.push({ system, lastUserText: userText, kind: "autofill", provider });
   if (mockAiCalls.length > 50) mockAiCalls.shift();
 
   const ctx = (() => {
@@ -262,16 +293,13 @@ async function mockAutofill(options: LanguageModelV4CallOptions) {
   const idea = userText.slice(userText.lastIndexOf("<idea>") + 6, userText.lastIndexOf("</idea>")).trim();
   const lower = idea.toLowerCase();
 
-  if (lower.includes("slow")) {
-    const ms = Number(process.env.MOCK_AI_SLOW_MS ?? 120_000);
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, ms);
-      options.abortSignal?.addEventListener("abort", () => {
-        clearTimeout(t);
-        reject(options.abortSignal?.reason ?? new Error("aborted"));
-      });
-    });
-  }
+  const queued = mockAutofillQueue.length > 0 ? mockAutofillQueue.shift() : undefined;
+  const failure = (queued as MockFailure | undefined)?.mockError ? (queued as MockFailure) : undefined;
+  if (failure?.mockError === "hang") await waitForAbort(options.abortSignal, 10 * 60_000);
+  if (failure && failure.mockError !== "unusable") throw mockFailure(failure);
+  // "quota" in the idea: every provider is out of quota for one second.
+  if (!queued && lower.includes("quota")) throw mockFailure({ mockError: "quota", retryAfterSeconds: 1 });
+  if (!queued && lower.includes("slow")) await waitForAbort(options.abortSignal, Number(process.env.MOCK_AI_SLOW_MS ?? 120_000));
 
   const reply = (text: string) => ({
     content: [{ type: "text" as const, text }],
@@ -280,7 +308,8 @@ async function mockAutofill(options: LanguageModelV4CallOptions) {
     warnings: [],
   });
 
-  if (mockAutofillQueue.length > 0) return reply(JSON.stringify(mockAutofillQueue.shift()));
+  if (failure?.mockError === "unusable") return reply("Sorry, I can't help with that.");
+  if (queued) return reply(JSON.stringify(queued));
   if (lower.includes("unusable")) return reply("Sorry, I can't help with that.");
 
   const members = ctx.members ?? [];
