@@ -189,6 +189,35 @@ describe("POST /api/ai/autofill: every field is validated again", () => {
     }
   });
 
+  it("uses the points and due date the idea states over the model's reading (real models misread them)", async () => {
+    const w = world();
+    const due = addDaysToKey(today, 10);
+    // Seen live: "3 points" came back as 2, "by Friday" as a Wednesday.
+    mockAutofillQueue.push(raw({ estimate: 2, estimateReason: "A short email with three points.", dueDate: addDaysToKey(today, 14) }));
+    let res = await autofill(w.pat.session, { workspaceId: w.ws, idea: `Write the New Year email, 3 points, due ${due}` });
+    expect(res.body.data).toMatchObject({ source: "ai", estimate: 3, estimateReason: null, dueDate: due, title: "Fix the login bug" });
+
+    // Nothing stated: the model's values stand.
+    mockAutofillQueue.push(raw({ estimate: 2, dueDate: addDaysToKey(today, 14) }));
+    res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Write the New Year email" });
+    expect(res.body.data).toMatchObject({ estimate: 2, estimateReason: "Small fix.", dueDate: addDaysToKey(today, 14) });
+
+    // Unclear text ("next Friday") leaves the model's date alone.
+    mockAutofillQueue.push(raw({ dueDate: addDaysToKey(today, 9) }));
+    res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Write the email by next Friday" });
+    expect(res.body.data.dueDate).toBe(addDaysToKey(today, 9));
+  });
+
+  it("applies the stated points and date to a saved answer too", async () => {
+    const w = world();
+    const due = addDaysToKey(today, 10);
+    const idea = `Write the New Year email, 5 points, due ${due}`;
+    mockAutofillQueue.push(raw({ estimate: 2, dueDate: null }));
+    await autofill(w.pat.session, { workspaceId: w.ws, idea, fresh: false });
+    const again = await autofill(w.pat.session, { workspaceId: w.ws, idea, fresh: false });
+    expect(again.body.data).toMatchObject({ estimate: 5, dueDate: due });
+  });
+
   it("only assigns people who can work in that project", async () => {
     const w = world();
     // Kabir can't see the private project.

@@ -18,7 +18,7 @@ import { createMockModel } from "./mock-provider";
 type FetchFn = typeof globalThis.fetch;
 
 /** Chat defaults (unchanged). */
-export const DEFAULT_CHAT_MODELS = { openai: "gpt-4o", gemini: "gemini-3.5-flash" } as const;
+export const DEFAULT_CHAT_MODELS = { openai: "gpt-4o", gemini: "gemini-3.5-flash-lite" } as const;
 
 /** Auto-fill defaults: small, fast models with strict structured output on free tiers. */
 export const DEFAULT_AUTOFILL_MODELS = {

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { generateText, Output } from "ai";
 
 import { quickFill } from "@/features/tasks/lib/quick-fill";
-import { autofillOutputSchema, classifyFailure } from "@/features/ai/server/autofill";
-import { autofillProviders, DEFAULT_AUTOFILL_MODELS, geminiModel, groqModel, GROQ_BASE_URL } from "@/features/ai/server/provider";
+import { AUTOFILL_SYSTEM_PROMPT, autofillOutputSchema, classifyFailure } from "@/features/ai/server/autofill";
+import { autofillProviders, DEFAULT_AUTOFILL_MODELS, geminiModel, getAIProvider, groqModel, GROQ_BASE_URL } from "@/features/ai/server/provider";
 
 // Wednesday 23 December 2026.
 const today = "2026-12-23";
@@ -188,7 +188,7 @@ describe("auto-fill provider settings", () => {
     Object.assign(process.env, saved);
   });
   const clear = () => {
-    for (const k of ["AI_PROVIDER", "ALLOW_MOCK_AI", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "AI_AUTOFILL_PROVIDERS", "AI_AUTOFILL_GEMINI_MODEL", "AI_AUTOFILL_GROQ_MODEL"]) delete process.env[k];
+    for (const k of ["AI_PROVIDER", "ALLOW_MOCK_AI", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "AI_AUTOFILL_PROVIDERS", "AI_AUTOFILL_GEMINI_MODEL", "AI_AUTOFILL_GROQ_MODEL", "AI_CHAT_MODEL"]) delete process.env[k];
   };
 
   it("tries Gemini then Groq by default, skipping any without a key", () => {
@@ -201,6 +201,21 @@ describe("auto-fill provider settings", () => {
     // OpenAI is only used when listed.
     process.env.OPENAI_API_KEY = "test-only";
     expect(autofillProviders().map((p) => p.name)).toEqual(["gemini", "groq"]);
+  });
+
+  it("uses gemini-3.5-flash-lite for the Gemini chat unless AI_CHAT_MODEL says otherwise", () => {
+    clear();
+    process.env.GEMINI_API_KEY = "test-only";
+    process.env.AI_PROVIDER = "gemini";
+    expect((getAIProvider() as { modelId: string }).modelId).toBe("gemini-3.5-flash-lite");
+    process.env.AI_CHAT_MODEL = "gemini-3.6-flash";
+    expect((getAIProvider() as { modelId: string }).modelId).toBe("gemini-3.6-flash");
+    delete process.env.AI_CHAT_MODEL;
+  });
+
+  it("tells the model to use stated points and to ask about vague ideas", () => {
+    expect(AUTOFILL_SYSTEM_PROMPT).toContain('If the idea says "N points", use N.');
+    expect(AUTOFILL_SYSTEM_PROMPT).toMatch(/make the homepage nicer[^]*too vague[^]*leave description, acceptanceCriteria and estimate empty/);
   });
 
   it("follows AI_AUTOFILL_PROVIDERS and the per-provider model settings", () => {

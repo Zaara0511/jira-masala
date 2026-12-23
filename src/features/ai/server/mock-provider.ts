@@ -297,8 +297,9 @@ async function mockAutofill(options: LanguageModelV4CallOptions, provider: strin
   const failure = (queued as MockFailure | undefined)?.mockError ? (queued as MockFailure) : undefined;
   if (failure?.mockError === "hang") await waitForAbort(options.abortSignal, 10 * 60_000);
   if (failure && failure.mockError !== "unusable") throw mockFailure(failure);
-  // "quota" in the idea: every provider is out of quota for one second.
-  if (!queued && lower.includes("quota")) throw mockFailure({ mockError: "quota", retryAfterSeconds: 1 });
+  // "quota" in the idea: every provider is out of quota, retry at once (so
+  // the next test is not left waiting on a cooldown).
+  if (!queued && lower.includes("quota")) throw mockFailure({ mockError: "quota", retryAfterSeconds: 0 });
   if (!queued && lower.includes("slow")) await waitForAbort(options.abortSignal, Number(process.env.MOCK_AI_SLOW_MS ?? 120_000));
 
   const reply = (text: string) => ({

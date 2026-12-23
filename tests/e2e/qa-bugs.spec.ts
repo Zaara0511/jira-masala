@@ -131,7 +131,13 @@ test.describe("QA bugs", () => {
 
     // Home "View all" opens my stories.
     await page.goto(`/workspaces/${workspace.$id}`);
-    await page.locator("[data-today]").getByRole("link", { name: /View all/ }).click();
+    // The card re-renders as its data loads; a click that lands mid-render
+    // can be lost (seen 1 run in 5), so click until the page changes.
+    const viewAll = page.locator("[data-today]").getByRole("link", { name: /View all/ });
+    await expect(async () => {
+      await viewAll.click({ timeout: 2_000 });
+      await page.waitForURL(/\/tasks\?assigneeId=/, { timeout: 2_000 });
+    }).toPass({ timeout: 10_000 });
     await expect(table.getByText("Alice's story")).toBeVisible();
     await expect(table.getByText("Mia's story")).toHaveCount(0);
 

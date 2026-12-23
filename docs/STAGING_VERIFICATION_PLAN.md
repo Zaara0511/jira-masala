@@ -283,7 +283,7 @@ Create through the staging UI, not by copying production:
 | `NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID` | build + runtime | bucket ID | |
 | `NEXT_APPWRITE_KEY` | runtime, **secret** | staging API key | Never `NEXT_PUBLIC_` |
 | `AI_PROVIDER` | runtime | `gemini` or `openai` (default `openai`) | **Never `mock`** outside tests |
-| `GEMINI_API_KEY` | runtime, secret | staging key | If `AI_PROVIDER=gemini` (model `gemini-3.5-flash`) |
+| `GEMINI_API_KEY` | runtime, secret | staging key | If `AI_PROVIDER=gemini` (chat model `gemini-3.5-flash-lite`, or AI_CHAT_MODEL) |
 | `OPENAI_API_KEY` | runtime, secret | staging key | If `AI_PROVIDER=openai` (model `gpt-4o`) |
 | `AI_TOTAL_TIMEOUT_MS` | runtime, optional | default 90000 | |
 | `AI_STEP_TIMEOUT_MS` | runtime, optional | default 45000 | |
@@ -319,7 +319,7 @@ Run with the real `AI_PROVIDER`, Gemini **and** OpenAI if you support both. Use 
 
 **Configuration**
 - [ ] `AI_PROVIDER` set to `gemini` or `openai`, the key valid, and `ALLOW_MOCK_AI` absent.
-- [ ] Model names resolve: `gemini-3.5-flash` / `gpt-4o`. A 404 "model not found" shows as "Something went wrong" in the panel; check the server logs for `[AI] chat error`.
+- [ ] Model names resolve: `gemini-3.5-flash-lite` / `gpt-4o`. A 404 "model not found" shows as "Something went wrong" in the panel; check the server logs for `[AI] chat error`.
 - [ ] Server logs show no API keys and no full prompts.
 
 **Correctness (BUG-06, BUG-15)**

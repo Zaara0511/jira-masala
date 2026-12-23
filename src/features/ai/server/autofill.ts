@@ -261,13 +261,13 @@ Fields:
 - title: short, starts with a verb, under 80 characters.
 - description: 2 to 4 plain sentences on what and why. No headings, lists or links.
 - acceptanceCriteria: 3 to 5 short points a tester can check. No numbering.
-- estimate: effort in story points, exactly one of 1, 2, 3, 5, 8, 13. estimateReason: one short sentence explaining it.
+- estimate: effort in story points, exactly one of 1, 2, 3, 5, 8, 13. If the idea says "N points", use N. estimateReason: one short sentence explaining it.
 - projectId: currentProjectId, unless the idea clearly names another listed project. Only an id from "projects". null if nothing fits.
 - assigneeId: only if the idea names or clearly implies a person. "me" means the member with isMe true. Only an id from "members". Otherwise null.
 - dueDate: only if the idea states or clearly implies a date, as YYYY-MM-DD. "by Friday" means the next Friday on or after today; "end of month" means the last day of the current month. Never before today. Otherwise null.
 - priority: only if the idea states or clearly implies urgency or importance. Otherwise null.
 - status: only if the idea explicitly asks for one. Otherwise null.
-- question: null, unless the idea is too vague to understand. Then fill only what is safe and ask ONE short question.
+- question: null, unless the idea is too vague to understand. An idea that does not say what should change (such as "make the homepage nicer") is too vague: give only a title, leave description, acceptanceCriteria and estimate empty, and ask ONE short question.
 
 Never invent people, dates, links, numbers or requirements the idea does not contain.
 Write title, description, acceptanceCriteria, estimateReason and question in the language the idea is written in.
@@ -454,6 +454,15 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
   }));
   const projectList = projects.slice(0, MAX_PROJECTS_SENT).map((p) => ({ id: p.$id, name: p.name }));
 
+  // Dates and points the text states plainly (Quick fill's strict rules)
+  // win over the model's reading: models misread "by Friday" and "3 points".
+  const quick = quickFill({ idea: body.idea, today, projects: projectList, members });
+  const withTextFacts = (output: Partial<AutofillModelOutput>): Partial<AutofillModelOutput> => ({
+    ...output,
+    ...(quick.dueDate ? { dueDate: quick.dueDate } : {}),
+    ...(quick.estimate ? { estimate: quick.estimate, estimateReason: null } : {}),
+  });
+
   // Every answer is validated against what the caller may do right now.
   const clean = (output: Partial<AutofillModelOutput>) =>
     cleanResult(output, {
@@ -482,7 +491,7 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
     .digest("hex");
   if (!body.fresh) {
     const cached = recall(cacheKey);
-    const result = cached ? clean(cached) : null;
+    const result = cached ? clean(withTextFacts(cached)) : null;
     if (result && usable(result)) {
       log("cache", "ok", startedAt);
       return c.json({ data: { ...result, source: "ai" } });
@@ -524,7 +533,7 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
       const { outcome, output, retryAfterMs: wait } = await attempt(provider, prompt, limit, c.req.raw.signal);
 
       if (outcome === "ok" && output) {
-        const result = clean(output);
+        const result = clean(withTextFacts(output));
         if (usable(result)) {
           log(provider.name, "ok", callStarted);
           remember(cacheKey, output);
@@ -547,7 +556,6 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
   }
 
   // Quick fill: no AI, only what the text clearly says.
-  const quick = quickFill({ idea: body.idea, today, projects: projectList, members });
   const result = clean({ ...quick, description: null, acceptanceCriteria: [], estimateReason: null, status: null, question: null });
   log("quick", result.title || quick.dueDate || quick.assigneeId ? "ok" : "empty", startedAt);
   return c.json({ data: { ...result, source: "quick" } });
