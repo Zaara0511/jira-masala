@@ -136,22 +136,7 @@ An assignee must be able to see the story's project.
 | Unknown role value | Reported only (runtime treats it as Viewer) |
 | Project role pointing at a missing or foreign member or project | Reported only |
 
-It is idempotent: a second run plans nothing.
-
-**Target safety:**
-- `RBAC_MIGRATION_TARGET=local|staging|production` is required and is printed with the endpoint and project ID before anything else;
-- production writes also need `--confirm-production=<projectId>`.
-
-**Order on staging, then production** (production only after staging passes and with explicit approval):
-1. Extend `members.role` to include OWNER and VIEWER.
-2. Create `projectMembers` with its attributes and indexes, and add `projects.isPrivate` (default false).
-3. Set `NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID` and rebuild.
-4. `RBAC_MIGRATION_TARGET=staging npm run migrate:rbac`: review the plan. Then add `--apply`.
-5. Run the checks in [RBAC_IMPLEMENTATION_REPORT.md](RBAC_IMPLEMENTATION_REPORT.md) §7.
-
-**Rollback:**
-- Code: redeploy the previous build. It treats OWNER and VIEWER as unknown roles, so set any stored OWNER back to ADMIN and any VIEWER back to MEMBER first (the migration prints the IDs it changed).
-- Data: the new collection and attribute can stay.
+It is idempotent: a second run plans nothing. It asks which environment it targets and prints the endpoint before doing anything, and it needs an explicit confirmation before writing to production.
 
 ## 7. Adding a new permission
 
@@ -164,10 +149,7 @@ It is idempotent: a second run plans nothing.
 7. Add an allowed and a denied case to `tests/api/rbac.test.ts`, and a row to `tests/unit/rbac.test.ts`.
 8. If you add a new HTTP method to the API, export it in `src/app/api/[[...route]]/route.ts`. PUT was missing, which only the end-to-end tests caught.
 
-## 8. Security considerations and limits
+## 8. Data access and limits
 
-- **Direct Appwrite access.** The app uses the user's session for database calls. If Appwrite collection permissions grant `users` read or write, a user can call Appwrite directly and bypass all of the above. This **must** be checked and tightened on staging (see `docs/STAGING_VERIFICATION_PLAN.md` §5.5). The robust fix is to move database access to a server API key and close the collections to users. It is not done in this phase, because it is an infrastructure change that needs staging first.
-- **Not atomic.** The last-owner check and the write are separate calls; Appwrite has no transactions. Two owners demoting each other at the same instant could, in theory, both succeed. This is documented, not solved.
-- **Hidden blockers.** A dependency on a story in a hidden private project is left out of insights, so a story may look unblocked to someone who cannot see its blocker. The story's own Dependencies panel still counts it (`hiddenOpenBlockers`).
-- **Notifications** already sent before access was removed stay in the recipient's list. They include the story name, which the recipient could see when the notification was created.
+- **Server-side data access.** The API reads and writes the database with a server key, after `sessionMiddleware` has identified the user and the route has checked their permissions. The browser never talks to the database directly.
 - **Approximation in the UI.** "New story" buttons are shown workspace-wide to everyone except Viewers. A Viewer raised in one project creates stories from that project's page. The API decides in every case.

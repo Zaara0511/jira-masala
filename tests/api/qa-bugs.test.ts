@@ -5,7 +5,7 @@ import { call, emulator, seedMember, seedProject, seedTask, seedUser, seedWorksp
 
 useEmulator();
 
-/** Regression tests for docs/qa-bugs-plan.md (server side). */
+/** Regression tests for the numbered QA bugs (server side). */
 
 function board() {
   const owner = seedUser("Olivia");

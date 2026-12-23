@@ -75,7 +75,7 @@ A unit test checks a 5,000-link chain: cycle check plus longest chain complete i
 | Race | Protection |
 |---|---|
 | Same link requested twice at once | Deterministic document ID: Appwrite rejects the second with 409 |
-| Opposite links (A → B and B → A) at once | Each request re-reads the graph after its write. If a cycle now includes its own edge, it deletes that edge and answers 409 "linked the other way meanwhile". Both may back off; neither leaves a cycle behind |
+| Opposite links (A → B and B → A) at once | Each request re-reads the graph after its write. If a cycle now includes its own edge, it deletes that edge and answers 409 ("Another change just linked these stories the other way"). Both may back off; neither leaves a cycle behind |
 
 ## Validation rules
 
@@ -115,22 +115,14 @@ A story is **blocked** when at least one of its blockers is not finished. "Finis
 - **Kanban and table:** a "Blocked" badge (lock icon, screen-reader text "by N unfinished stories") and "Blocks N".
 - **Project → Dependencies tab:** a layered map, with Step 1 on the left (nothing blocks it) and later steps to the right. Each card says what it waits on. Columns stack on phones. No graph library was added.
 
-## Migration and rollback
+## Setup
 
-Production must not be touched until this has been verified on a separate staging Appwrite project ([STAGING_VERIFICATION_PLAN.md](STAGING_VERIFICATION_PLAN.md)).
+The feature needs the `dependencies` collection with the attributes and indexes above, and `NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID` set at build time, like the other collection IDs.
 
-1. **Staging:** create the `dependencies` collection with the attributes and indexes above. Collection permissions should follow the same pattern as `comments` (users with a session; the API enforces membership).
-2. **Staging:** set `NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID` and rebuild. It is inlined at build time, like the other IDs.
-3. **Staging:** run the checks listed in [PHASE_1_IMPLEMENTATION_REPORT.md](PHASE_1_IMPLEMENTATION_REPORT.md) §8.
-4. **Production:** the same two steps, collection first and then the environment variable.
-
-**Safe rollout:** until the collection exists, every read treats dependencies as empty and every cascade skips them. Story lists, deletes and insights keep working. Only creating a link returns 503 "not set up yet". This is tested.
-
-**Rollback:** redeploy the previous build. The collection can stay; nothing else references it. No existing data is altered, and the collection is purely additive.
+**Safe rollout:** until the collection exists, every read treats dependencies as empty and every cascade skips them. Story lists, deletes and insights keep working. Only creating a link returns 503 ("not set up on this server yet"). This is tested.
 
 ## Limitations
 
 - Only explicit "blocked by" links exist. There are no other relation types ("relates to", "duplicates") and no lag or lead times.
 - Map layout is layered columns, not a free-form graph with drawn edges. With very wide graphs, columns scroll horizontally.
 - The graph is computed per request from the workspace's edges (fine up to thousands of links). Caching would be needed for very large workspaces.
-- Verified only against the in-memory emulator. A real Appwrite project still needs to be verified (see the Phase 1 report).

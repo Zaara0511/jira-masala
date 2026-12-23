@@ -1,63 +1,127 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Jira Masala
 
-## Getting Started
+Jira Masala is a project planning app for small teams: workspaces, projects and stories, viewed as a table, a Kanban board or a calendar. It adds a few things a plain tracker doesn't have, such as AI help to write stories, a clear "do this next" on the Home page, and project health checks.
 
-First, run the development server:
+**Live demo: coming soon.**
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<!-- SCREENSHOT: Home page with the best next story -->
+
+## What makes it different
+
+- **Auto-fill for new stories.** Describe an idea in one sentence and the Create story form fills in a title, description, acceptance criteria, points, due date, priority, assignee and project. It tries Gemini first, then Groq. If neither is available, a rule-based Quick fill takes what the text clearly says, with no AI. It only fills empty fields, never saves anything by itself, and Undo puts the form back.
+- **One best next story.** Home shows the single story to work on next and why, picked by fixed rules (no AI), plus this week's progress.
+- **Project health and risks.** Overdue work, deadline pressure, stalled stories, high-priority backlog, overloaded members and workload imbalance, all calculated from the project's real data.
+- **Dependencies.** A story can be blocked by others. The app refuses links that would create a cycle and shows what is waiting on what.
+- **An AI assistant.** A chat panel that reads the workspace through tools (projects, stories, members, workload, health, bottlenecks, dependencies) and proposes stories or changes for you to confirm.
+- **Roles and private projects.** Workspace roles (owner, admin, member, viewer), optional roles per project, and private projects that only their members can see.
+- **5 themes.** Original, plus four illustrated themes: Sweet Shop, Garden Journal, Scrapbook Archive and Creative Studio.
+
+<!-- SCREENSHOT: Create story with Auto-fill -->
+<!-- SCREENSHOT: Kanban board in an illustrated theme -->
+<!-- SCREENSHOT: Project health and risks -->
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI["Next.js + React UI<br/>TanStack Query"]
+  end
+  subgraph Server["Next.js server"]
+    API["Hono API<br/>/api/*"]
+    Authz["Permission checks<br/>roles + private projects"]
+    AI["AI layer<br/>assistant + Auto-fill"]
+    QF["Quick fill<br/>(rules, no AI)"]
+  end
+  Appwrite[("Appwrite<br/>auth, database, storage")]
+  Gemini["Gemini"]
+  Groq["Groq"]
+
+  UI -->|HTTP| API
+  API --> Authz
+  Authz --> Appwrite
+  API --> AI
+  AI --> Gemini
+  AI -->|if Gemini is unavailable| Groq
+  AI -->|if both are unavailable| QF
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+In tests, an in-memory Appwrite emulator takes Appwrite's place and a scripted model takes the AI providers' place.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tech stack
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **App:** Next.js 15 (App Router), React 19, TypeScript
+- **UI:** Tailwind CSS, Radix UI (shadcn/ui), lucide icons, Recharts, react-big-calendar, @hello-pangea/dnd
+- **Data and forms:** TanStack Query, React Hook Form, Zod 4, nuqs
+- **API:** Hono, running inside a Next.js route
+- **Backend:** Appwrite (node-appwrite) for auth, database and file storage; sign-in with email, Google or GitHub
+- **AI:** Vercel AI SDK, with Google Gemini and Groq (through its OpenAI-compatible API); OpenAI can also be used for the assistant
+- **Tests:** Vitest and Playwright
+
+## Engineering stories
+
+**Auto-fill that still works without AI.** Free AI plans run out, get busy or time out. Auto-fill tries Gemini, then Groq, with at most two AI calls and 20 seconds per click. A provider that hits its quota is skipped until its retry time. If no AI answers, Quick fill, a pure function, reads only what the text clearly states: dates such as "by Friday" or "kal tak", "3 points", "Urgent:", "assign to me" and project names. Anything unclear stays empty. Whichever source answers, the server checks every field again before the form sees it: the project must be one you can use, the assignee must be able to work in it, the date must be real and the points must be on the scale.
+
+**Permission checks on the server.** Every workspace API route loads the caller's workspace role and project roles and checks the permission it needs before reading or writing anything. Private projects and their stories are left out of lists, search, insights and AI answers for anyone who isn't a member. The assistant's tools and Auto-fill go through the same checks, so the AI can only see and propose what the user could do themselves.
+
+**Testing against an in-memory Appwrite emulator.** Instead of a shared test database, the repository has a small Appwrite emulator (`tests/emulator/`) that answers the Appwrite calls the app makes, including its queries. All access rules live in the API layer, which is what the tests exercise. Unit and API tests send the app's Appwrite traffic to it inside the test process and refuse any other network call. The end-to-end tests build the app for production, start the emulator as a server, and drive Chromium with Playwright. With the scripted AI model, the whole suite runs without credentials or network access.
+
+## Design notes
+
+- [Roles and permissions](docs/RBAC_ARCHITECTURE.md)
+- [Story dependencies](docs/STORY_DEPENDENCY_ENGINE.md)
+- [Insights: bottlenecks, change impact and handover](docs/INSIGHTS.md)
+- [Workload scoring](docs/WORKLOAD_SCORING.md)
+- [Themes](docs/themes-plan.md)
+
+## Run it locally
+
+You need Node.js 22 (or 20), npm and an Appwrite project with the app's database, collections and storage bucket.
+
+```bash
+npm ci
+cp .env.example .env.local   # then fill in the values
+npm run dev
+```
+
+Then open http://localhost:3000.
+
+Settings (names only; see `.env.example`):
+
+- App: `NEXT_PUBLIC_APP_URL`
+- Appwrite: `NEXT_PUBLIC_APPWRITE_ENDPOINT`, `NEXT_PUBLIC_APPWRITE_PROJECT`, `NEXT_APPWRITE_KEY`
+- Appwrite IDs: `NEXT_PUBLIC_APPWRITE_DATABASE_ID`, `NEXT_PUBLIC_APPWRITE_WORKSPACES_ID`, `NEXT_PUBLIC_APPWRITE_MEMBERS_ID`, `NEXT_PUBLIC_APPWRITE_PROJECTS_ID`, `NEXT_PUBLIC_APPWRITE_TASKS_ID`, `NEXT_PUBLIC_APPWRITE_ACTIVITIES_ID`, `NEXT_PUBLIC_APPWRITE_NOTIFICATIONS_ID`, `NEXT_PUBLIC_APPWRITE_COMMENTS_ID`, `NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID`, `NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID`, `NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID`
+- AI (optional, server only): `AI_PROVIDER`, `AI_CHAT_MODEL`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`
+- Auto-fill (optional): `AI_AUTOFILL_PROVIDERS`, `AI_AUTOFILL_GEMINI_MODEL`, `AI_AUTOFILL_GROQ_MODEL`, `AI_AUTOFILL_OPENAI_MODEL`, `AI_AUTOFILL_RATE_LIMIT`, `AI_AUTOFILL_TIMEOUT_MS`, `AI_AUTOFILL_ATTEMPT_TIMEOUT_MS`
+
+Without any AI key, the assistant is unavailable and Auto-fill uses Quick fill.
 
 ## Testing
 
-The app has unit, API and end-to-end tests. They run against an in-memory
-Appwrite emulator (`tests/emulator/`) and a scripted AI model, so they need no
-credentials or network access.
-
 ```bash
-npm run typecheck && npm run lint
-npm test               # unit + API tests (Vitest)
-npm run test:e2e       # production build + Playwright (Chromium)
+npm run lint
+npm run typecheck
+npm test               # unit and API tests (Vitest)
+npx playwright install chromium   # once, before the first E2E run
+npm run test:e2e       # production build, then Playwright (Chromium)
 ```
 
-Run `npx playwright install chromium` once before the first E2E run.
+Current counts: 312 unit tests and 248 API tests, plus 128 end-to-end tests. None of them need credentials or network access.
 
-## Maintenance scripts
+Real-model checks for Auto-fill are kept separate and only run when you ask for them, with your own keys: `npx vitest run -c vitest.live.config.ts`.
 
-Run with the production environment variables (including `NEXT_APPWRITE_KEY`).
-Both are dry runs unless you pass the flag:
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, the type check, unit and API tests, then the build and end-to-end tests, on pull requests and pushes to `main`.
 
-- `npm run cleanup:orphans -- --delete` removes records left behind by the
-  old, non-cascading deletes.
-- `npx tsx scripts/normalize-due-dates.ts --apply` rewrites legacy due dates
-  to the canonical calendar-day form.
+## Known limits
 
-See `docs/QA_AUDIT_REPORT.md` for the QA fixes and `docs/WORKLOAD_SCORING.md`
-for the workload formula.
+- English is the main language. Quick fill understands English and some Hinglish ("kal tak", "mujhe assign karo"), not other languages.
+- Auto-fill's rate limit, saved answers and provider cool-downs are kept in memory, per server.
+- The free AI plans have daily and per-minute limits; when they run out, Auto-fill falls back to Quick fill and the assistant is unavailable.
+- End-to-end tests run in Chromium only.
+- Setting up a new Appwrite project (database, collections, bucket) is a manual step.
 
-## Learn More
+## What's next
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- A public homepage and a live demo
+- Screenshots in this README
+- A setup script for a new Appwrite project
