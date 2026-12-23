@@ -280,28 +280,32 @@ test.describe("QA bugs", () => {
     await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
     await page.getByRole("button", { name: "New", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create a story" });
-    const idea = dialog.getByPlaceholder(/driver registration/);
-    await dialog.getByLabel("Story Name").fill("My own title");
+    const idea = dialog.getByRole("textbox", { name: "Story idea" });
+    const run = dialog.getByRole("button", { name: /^(Auto-fill|Try again)$/ });
+    await dialog.getByRole("textbox", { name: /^Story Name/ }).fill("My own title");
 
-    // The mock answers plain text to anything that is not "create a story ...".
-    await idea.fill("something vague");
-    await dialog.getByRole("button", { name: "Auto-fill" }).click();
+    // The scripted model answers plain text to "unusable".
+    await idea.fill("this is unusable");
+    await run.click();
     await expect(dialog.getByRole("status").filter({ hasText: "Couldn't turn that into a story" })).toBeVisible();
-    await expect(idea).toHaveValue("something vague");
-    await expect(dialog.getByLabel("Story Name")).toHaveValue("My own title");
+    await expect(idea).toHaveValue("this is unusable");
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("My own title");
 
     // A failed request.
-    await page.route("**/api/ai/chat", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "down" }) }));
-    await dialog.getByRole("button", { name: "Auto-fill" }).click();
+    await page.route("**/api/ai/autofill", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "down" }) }));
+    await run.click();
     await expect(dialog.getByRole("status").filter({ hasText: "Auto-fill isn't available right now" })).toBeVisible();
-    await expect(idea).toHaveValue("something vague");
-    await expect(dialog.getByLabel("Story Name")).toHaveValue("My own title");
+    await expect(idea).toHaveValue("this is unusable");
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("My own title");
 
-    // A usable story still fills the form and clears the note.
-    await page.unroute("**/api/ai/chat");
+    // A usable story fills the empty fields, keeps the typed title and offers its own.
+    await page.unroute("**/api/ai/autofill");
     await idea.fill(`create a story named "Mocked title" in project "Project A" due 2031-01-02 status todo weight 3`);
-    await dialog.getByRole("button", { name: "Auto-fill" }).click();
-    await expect(dialog.getByLabel("Story Name")).toHaveValue("Mocked title");
+    await run.click();
+    await expect(dialog.getByRole("status").filter({ hasText: /Filled \d+ fields/ })).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("My own title");
+    await dialog.getByRole("button", { name: /Use suggestion for story name/ }).click();
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("Mocked title");
     await expect(dialog.getByRole("status").filter({ hasText: /Couldn't|isn't available/ })).toHaveCount(0);
   });
 

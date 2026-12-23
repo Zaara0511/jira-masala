@@ -32,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { TaskStatus } from "../types";
 import { taskFormSchema, type TaskFormInput, type TaskFormValues } from "../schemas";
-import { browserTimeZone, dateKeyToLocalDate, localDateToKey, toDateKey } from "@/lib/dates";
+import { dateKeyToLocalDate, localDateToKey } from "@/lib/dates";
 import { useCreateTask } from "../api/use-create-task";
 
 interface CreateTaskFormProps {
@@ -44,19 +44,57 @@ interface CreateTaskFormProps {
   defaultStatus?: TaskStatus;
 };
 
-import { Sparkles } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
-import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
-import { X } from "lucide-react";
+import { Loader2, Sparkles, X } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { StoryPicker } from "@/features/dependencies/components/story-picker";
 import { useCreateDependency } from "@/features/dependencies/api/use-dependencies";
-import { ESTIMATE_OPTIONS } from "@/lib/story-scales";
+import { ESTIMATE_OPTIONS, PRIORITY_LABEL } from "@/lib/story-scales";
+import { MAX_STORY_DESCRIPTION } from "@/lib/limits";
 import { PrioritySelect } from "./story-fields";
 import { TaskPriority } from "../types";
+import { useAutofill } from "../hooks/use-autofill";
+import {
+  AUTOFILL_FIELDS,
+  AUTOFILL_MAX_IDEA,
+  AUTOFILL_MESSAGES,
+  isEmptyValue,
+  planAutofill,
+  resultToFields,
+  type AutofillField,
+  type FieldValues,
+} from "../lib/autofill";
 
 /** Point values and their meaning, from the shared scale. */
 const ESTIMATES = ESTIMATE_OPTIONS.map((o) => ({ value: o.value, label: o.label.split(" · ")[1] }));
+
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  [TaskStatus.BACKLOG]: "Backlog",
+  [TaskStatus.TODO]: "Todo",
+  [TaskStatus.IN_PROGRESS]: "In Progress",
+  [TaskStatus.IN_REVIEW]: "In Review",
+  [TaskStatus.DONE]: "Done",
+};
+
+/** Clicking one only puts the text in the idea box. */
+const EXAMPLE_IDEAS = [
+  "Fix login bug",
+  "Add dark mode to the settings page by Friday",
+  "Urgent: checkout crashes on iPhone, assign to me",
+];
+
+/** The form's empty value for a field (what Undo restores to). */
+const emptyValue = (field: AutofillField) => (field === "name" || field === "description" ? "" : undefined);
+
+/** A suggestion as the form stores it (dates are local Date objects). */
+const toFormValue = (field: AutofillField, value: unknown) =>
+  value === undefined ? emptyValue(field) : field === "dueDate" && typeof value === "string" ? dateKeyToLocalDate(value) : value;
+
+/** Small "AI" label on a field auto-fill filled; it goes when the field is edited. */
+const AiBadge = () => (
+  <span className="ml-1.5 inline-flex items-center rounded bg-primary/10 px-1 py-px text-[10px] font-semibold normal-case tracking-normal text-primary">
+    AI<span className="sr-only">: filled by auto-fill</span>
+  </span>
+);
 
 export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId, defaultStatus }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
@@ -66,6 +104,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   const [blockers, setBlockers] = useState<Array<{ id: string; name: string }>>([]);
 
   const [aiPrompt, setAiPrompt] = useState("");
+  const ideaRef = useRef<HTMLTextAreaElement>(null);
 
   const form = useForm<TaskFormInput, unknown, TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
@@ -75,146 +114,218 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
       status: defaultStatus,
       // QA-12: text inputs start controlled ("" rather than undefined).
       name: "",
+      description: "",
     },
   });
 
-  // QA-13: a short, friendly note when auto-fill gives no usable story or fails.
+  // ── Auto-fill ──────────────────────────────────────────────────────────
+  const autofill = useAutofill();
+  /** Fields auto-fill filled that the user has not edited since ("AI" label). */
+  const [aiFields, setAiFields] = useState<Set<AutofillField>>(new Set());
+  const aiFieldsRef = useRef(aiFields);
+  aiFieldsRef.current = aiFields;
+  /** Suggestions for fields the user filled differently. */
+  const [offers, setOffers] = useState<FieldValues>({});
+  const [undo, setUndo] = useState<{ before: FieldValues; aiBefore: Set<AutofillField>; count: number } | null>(null);
+  const [extras, setExtras] = useState<{ estimateReason: string | null; question: string | null }>({ estimateReason: null, question: null });
+  const [lastIdea, setLastIdea] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
-  const awaitingProposal = useRef(false);
+  /** Who can be assigned in each project (from the last result). */
+  const assignable = useRef<Record<string, string[]> | null>(null);
+  const editedWhileLoading = useRef(new Set<AutofillField>());
+  const loading = useRef(false);
+  loading.current = autofill.isLoading;
+  /** True while auto-fill or Undo writes fields (not a user edit). */
+  const applying = useRef(false);
 
-  const {
-    messages: aiMessages,
-    sendMessage,
-    status: aiStatus,
-  } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/ai/chat",
-      headers: () => ({ "x-timezone": browserTimeZone() }),
-      body: () => ({ workspaceId, timeZone: browserTimeZone() }),
-    }),
-  });
+  const projectName = useCallback((id: unknown) => projectOptions.find((p) => p.id === id)?.name ?? "this project", [projectOptions]);
+  const memberName = useCallback((id: unknown) => memberOptions.find((m) => m.id === id)?.name ?? "The assignee", [memberOptions]);
 
-  const isGenerating = aiStatus === "submitted" || aiStatus === "streaming";
+  /** After a project change, clear an assignee who can't work there, and say so. */
+  const checkAssignee = useCallback((projectId: unknown, assigneeId: unknown) => {
+    const map = assignable.current;
+    if (!map || !projectId || !assigneeId || !(String(projectId) in map)) return;
+    if (map[String(projectId)].includes(String(assigneeId))) return;
+    applying.current = true;
+    form.setValue("assigneeId", "", { shouldDirty: true });
+    applying.current = false;
+    setAiFields((prev) => {
+      if (!prev.has("assigneeId")) return prev;
+      const next = new Set(prev);
+      next.delete("assigneeId");
+      return next;
+    });
+    setOffers((prev) => {
+      if (prev.assigneeId === undefined) return prev;
+      const next = { ...prev };
+      delete next.assigneeId;
+      return next;
+    });
+    setAiNotice(`${memberName(assigneeId)} can't be assigned stories in ${projectName(projectId)}, so the assignee was cleared.`);
+  }, [form, memberName, projectName]);
 
+  // A user edit removes the field's "AI" label, and is never overwritten by
+  // a result that is still loading.
   useEffect(() => {
-    const lastMessage = aiMessages[aiMessages.length - 1];
-
-    if (lastMessage?.role === "assistant") {
-      for (const part of lastMessage.parts) {
-        if (
-          part.type === "tool-proposeStory" &&
-          part.state === "input-available"
-        ) {
-          const proposal = part.input as {
-            title?: string;
-            projectId?: string;
-            estimate?: number;
-            priority?: TaskPriority;
-            dueDate?: string;
-            status?: TaskStatus;
-            assigneeId?: string;
-          };
-
-          // Story Name
-          if (proposal.title) {
-            form.setValue("name", proposal.title);
-          }
-
-          // Project
-          if (
-            proposal.projectId &&
-            projectOptions.some((opt) => opt.id === proposal.projectId)
-          ) {
-            form.setValue("projectId", proposal.projectId);
-          }
-
-          // Estimate (points) and priority are separate fields.
-          if (proposal.estimate !== undefined) {
-            form.setValue("weight", proposal.estimate);
-          }
-          if (proposal.priority) {
-            form.setValue("priority", proposal.priority);
-          }
-
-          // Due Date
-          // "2026-12-25" must stay Dec 25 in every timezone (BUG-15).
-          const proposedKey = toDateKey(proposal.dueDate);
-          if (proposedKey) {
-            form.setValue("dueDate", dateKeyToLocalDate(proposedKey));
-          }
-
-          // Status
-          if (proposal.status) {
-            form.setValue("status", proposal.status);
-          }
-
-          // Assignee
-          if (
-            proposal.assigneeId &&
-            memberOptions.some((member) => member.id === proposal.assigneeId)
-          ) {
-            form.setValue("assigneeId", proposal.assigneeId);
-          }
-        }
+    const sub = form.watch((values, { name, type }) => {
+      if (!name || !(AUTOFILL_FIELDS as readonly string[]).includes(name)) return;
+      const field = name as AutofillField;
+      if (type === "change") {
+        if (loading.current) editedWhileLoading.current.add(field);
+        setAiFields((prev) => {
+          if (!prev.has(field)) return prev;
+          const next = new Set(prev);
+          next.delete(field);
+          return next;
+        });
       }
-    }
-  }, [aiMessages, form, projectOptions, memberOptions]);
+      if (field === "projectId" && !applying.current) checkAssignee(values.projectId, values.assigneeId);
+    });
+    return () => sub.unsubscribe();
+  }, [form, checkAssignee]);
 
-  // QA-13: when a request ends, say so if nothing usable came back. What the
-  // user typed (the idea and any form fields) is never cleared.
-  useEffect(() => {
-    if (!awaitingProposal.current) return;
-    if (aiStatus === "error") {
-      awaitingProposal.current = false;
-      setAiNotice("Auto-fill isn't available right now. Your text is kept, so you can try again or fill in the form yourself.");
-      return;
-    }
-    if (aiStatus !== "ready") return;
-    awaitingProposal.current = false;
-    const last = aiMessages[aiMessages.length - 1];
-    const usable =
-      last?.role === "assistant" &&
-      last.parts.some(
-        (part) =>
-          part.type === "tool-proposeStory" &&
-          (part.state === "input-available" || part.state === "output-available") &&
-          !!(part.input as { title?: string } | undefined)?.title?.trim(),
-      );
-    if (!usable) {
-      setAiNotice("Couldn't turn that into a story. Try describing it in one sentence, or fill in the form yourself.");
-    }
-  }, [aiStatus, aiMessages]);
+  const currentFields = (): FieldValues => {
+    const v = form.getValues();
+    return {
+      name: v.name, description: v.description, projectId: v.projectId, assigneeId: v.assigneeId,
+      dueDate: v.dueDate, priority: v.priority, weight: v.weight, status: v.status,
+    };
+  };
 
-  const handleGenerate = (e: React.MouseEvent) => {
-    e.preventDefault();
-
-    if (!aiPrompt.trim()) return;
+  const handleGenerate = async () => {
+    const idea = aiPrompt.trim();
+    if (!idea || autofill.isLoading) return;
     setAiNotice(null);
-    awaitingProposal.current = true;
+    setLastIdea(idea);
+    editedWhileLoading.current = new Set();
 
-    sendMessage({
-      text: `Use the proposeStory tool for this request. Do not use proposeStoryPlan.
+    // Fields still marked "AI" may be replaced, so they are not sent as filled.
+    const current = currentFields();
+    const marked = aiFieldsRef.current;
+    const mine = (f: AutofillField) => (!marked.has(f) && !isEmptyValue(current[f]) ? current[f] : undefined);
+    const due = mine("dueDate");
+    const result = await autofill.run({
+      workspaceId,
+      idea,
+      currentProjectId: (mine("projectId") as string | undefined) ?? defaultProjectId ?? null,
+      filled: {
+        name: mine("name") as string | undefined,
+        description: mine("description") as string | undefined,
+        projectId: mine("projectId") as string | undefined,
+        assigneeId: mine("assigneeId") as string | undefined,
+        dueDate: due instanceof Date ? localDateToKey(due) : undefined,
+        status: mine("status") as string | undefined,
+        priority: mine("priority") as string | undefined,
+        estimate: mine("weight") as number | undefined,
+      },
+    });
+    if (!result) return;
 
-Generate a complete story proposal from this idea:
+    assignable.current = result.assignable;
+    const plan = planAutofill({
+      current: currentFields(),
+      aiMarked: aiFieldsRef.current,
+      editedWhileLoading: editedWhileLoading.current,
+      proposal: resultToFields(result),
+      canAssign: (p, m) => (result.assignable[p] ?? []).includes(m),
+    });
+    const applied = Object.keys(plan.apply) as AutofillField[];
+    applying.current = true;
+    for (const field of applied) {
+      form.setValue(field, toFormValue(field, plan.apply[field]) as never, { shouldDirty: true });
+    }
+    applying.current = false;
+    form.clearErrors(applied);
 
-${aiPrompt}
+    const nextAi = new Set(aiFieldsRef.current);
+    applied.forEach((f) => nextAi.add(f));
+    setUndo(applied.length ? { before: plan.before, aiBefore: new Set(aiFieldsRef.current), count: applied.length } : null);
+    setAiFields(nextAi);
+    setOffers(plan.offers);
+    setExtras({ estimateReason: result.estimateReason, question: result.question });
+  };
 
-This is for the Create Story form.
+  /** Restore what the last fill replaced. Fields edited since are kept. */
+  const handleUndo = () => {
+    if (!undo) return;
+    const nextAi = new Set(aiFieldsRef.current);
+    applying.current = true;
+    for (const field of Object.keys(undo.before) as AutofillField[]) {
+      if (!aiFieldsRef.current.has(field)) continue;
+      form.setValue(field, toFormValue(field, undo.before[field]) as never, { shouldDirty: true });
+      if (undo.aiBefore.has(field)) nextAi.add(field);
+      else nextAi.delete(field);
+    }
+    applying.current = false;
+    setAiFields(nextAi);
+    setOffers({});
+    setExtras({ estimateReason: null, question: null });
+    setUndo(null);
+    setAiNotice("Auto-fill undone.");
+  };
 
-Return:
-- a clear story title
-- the most appropriate project
-- a suitable assignee
-- a realistic future due date
-- an appropriate initial status
-- an estimate in points (1, 2, 3, 5, 8 or 13)
-- a priority (URGENT, HIGH, MEDIUM, LOW or NONE) only if the request implies one
-
-Use real project and member data from the available tools.
-Do not create anything in the database.
-Only propose the story so the form can be auto-filled.`,
+  const acceptSuggestion = (field: AutofillField) => {
+    const value = offers[field];
+    if (value === undefined) return;
+    form.setValue(field, toFormValue(field, value) as never, { shouldDirty: true, shouldValidate: true });
+    setAiFields((prev) => new Set(prev).add(field));
+    setOffers((prev) => {
+      const next = { ...prev };
+      delete next[field];
+      return next;
     });
   };
+
+  const describe = (field: AutofillField, value: unknown): string => {
+    switch (field) {
+      case "projectId": return projectName(value);
+      case "assigneeId": return memberName(value);
+      case "dueDate": return typeof value === "string" ? dateKeyToLocalDate(value).toLocaleDateString(undefined, { dateStyle: "medium" }) : "";
+      case "priority": return PRIORITY_LABEL[value as TaskPriority] ?? String(value);
+      case "weight": return `${value} ${value === 1 ? "point" : "points"}`;
+      case "status": return STATUS_LABEL[value as TaskStatus] ?? String(value);
+      case "description": {
+        const text = String(value).replace(/\s+/g, " ");
+        return text.length > 140 ? `${text.slice(0, 140)}…` : text;
+      }
+      default: return String(value);
+    }
+  };
+
+  /** "Use suggestion" under a field the user filled differently. */
+  const suggestion = (field: AutofillField) => {
+    const value = offers[field];
+    if (value === undefined) return null;
+    const text = describe(field, value);
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className="min-w-0 break-words">
+          AI suggests: <span className="text-foreground">{text}</span>
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-6 px-2"
+          onClick={() => acceptSuggestion(field)}
+          aria-label={`Use suggestion for ${field === "name" ? "story name" : field === "weight" ? "estimate" : field.replace("Id", "")}: ${text}`}
+        >
+          Use suggestion
+        </Button>
+      </div>
+    );
+  };
+
+  const fieldLabel = (field: AutofillField, text: string, extra = "") => (
+    <FormLabel className={cn("text-xs text-muted-foreground uppercase tracking-wider font-semibold", extra)}>
+      {text}
+      {aiFields.has(field) && <AiBadge />}
+    </FormLabel>
+  );
+
+  const isGenerating = autofill.isLoading;
+  const canRetry = lastIdea !== null && lastIdea === aiPrompt.trim() && autofill.state.status !== "idle";
+  const errorMessage = autofill.state.status === "error" ? AUTOFILL_MESSAGES[autofill.state.code] : null;
 
   const onSubmit = (values: TaskFormValues) => {
     mutate({ json: { ...values, dueDate: localDateToKey(values.dueDate), workspaceId } }, {
@@ -224,6 +335,9 @@ Only propose the story so the form can be auto-filled.`,
         await Promise.allSettled(blockers.map((b) => addDependency({ json: { blockerId: b.id, blockedId: data.$id } })));
         setBlockers([]);
         form.reset();
+        setAiFields(new Set());
+        setOffers({});
+        setUndo(null);
         onCancel?.();
       }
     });
@@ -249,37 +363,108 @@ Only propose the story so the form can be auto-filled.`,
       </CardHeader>
 
       <CardContent className="p-7 pt-0 flex flex-col gap-y-8">
-        {/* AI Assistant Section */}
-        <section className="bg-card p-5 rounded-xl border shadow-sm">
+        {/* Auto-fill: suggestions only; nothing is saved until "Create story". */}
+        <section className="bg-card p-5 rounded-xl border shadow-sm" aria-labelledby="autofill-heading">
           <div className="flex items-center gap-2 mb-1.5">
-            <Sparkles className="w-4 h-4 text-indigo-500" />
-            <span className="font-medium text-sm">Generate with AI</span>
+            <Sparkles className="w-4 h-4 text-primary" aria-hidden />
+            <h3 id="autofill-heading" className="font-medium text-sm">Generate with AI</h3>
           </div>
-          <p className="text-xs text-muted-foreground mb-4">Describe what you want to build.</p>
+          <p id="autofill-help" className="text-xs text-muted-foreground mb-4">
+            Describe your idea. Auto-fill only fills empty fields, and nothing is saved until you click Create story.
+          </p>
 
           <div className="flex flex-col gap-3">
             <Textarea
-              placeholder="e.g. Build driver registration with OTP and document verification"
+              ref={ideaRef}
+              aria-label="Story idea"
+              aria-describedby="autofill-help autofill-shortcut"
+              placeholder="e.g. Build driver registration with OTP and document checks by Friday"
               value={aiPrompt}
+              maxLength={AUTOFILL_MAX_IDEA}
               onChange={(e) => setAiPrompt(e.target.value)}
-              disabled={isGenerating}
-              className="min-h-[100px] resize-none border-neutral-200 dark:border-neutral-800 focus-visible:ring-1"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  void handleGenerate();
+                }
+              }}
+              readOnly={isGenerating}
+              className="min-h-[100px] resize-none border-border focus-visible:ring-1"
             />
-            <div className="flex justify-end">
-              <Button
-                onClick={handleGenerate}
-                disabled={isGenerating || !aiPrompt}
-                variant="secondary"
-                size="sm"
-                className="gap-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 hover:text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/50 border border-indigo-100 dark:border-indigo-900/50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {isGenerating ? "Generating..." : "Auto-fill"}
-              </Button>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span>Try:</span>
+              {EXAMPLE_IDEAS.map((idea) => (
+                <button
+                  key={idea}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => {
+                    setAiPrompt(idea);
+                    ideaRef.current?.focus();
+                  }}
+                  className="max-w-full truncate rounded-full border bg-background px-2.5 py-1 text-left text-xs text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {idea}
+                </button>
+              ))}
             </div>
-            <p role="status" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">
-              {aiNotice}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p id="autofill-shortcut" className="text-xs text-muted-foreground">
+                <span className="hidden sm:inline">Ctrl or ⌘ + Enter to auto-fill · </span>
+                {aiPrompt.length} / {AUTOFILL_MAX_IDEA}
+              </p>
+              <div className="flex items-center gap-2">
+                {isGenerating && (
+                  <Button type="button" variant="ghost" size="sm" onClick={autofill.cancel} aria-label="Cancel auto-fill">
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  onClick={() => void handleGenerate()}
+                  disabled={isGenerating || !aiPrompt.trim()}
+                  variant="secondary"
+                  size="sm"
+                  aria-busy={isGenerating}
+                  className="gap-1.5 border border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
+                >
+                  {isGenerating ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden />
+                  )}
+                  {isGenerating ? "Generating…" : canRetry ? "Try again" : "Auto-fill"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-xs empty:hidden">
+              <p role="status" aria-live="polite" className="text-muted-foreground empty:hidden">
+                {isGenerating
+                  ? "Filling in the form…"
+                  : errorMessage ??
+                    (autofill.state.status === "cancelled"
+                      ? "Cancelled. Your text is kept."
+                      : autofill.state.status === "done" && undo
+                        ? `Filled ${undo.count} ${undo.count === 1 ? "field" : "fields"}.`
+                        : autofill.state.status === "done" && !extras.question && Object.keys(offers).length > 0
+                          ? "Your fields are kept. See the suggestions below."
+                          : null)}
+                {!isGenerating && aiNotice ? ` ${aiNotice}` : null}
+              </p>
+              {!isGenerating && extras.question && (
+                <p className="text-foreground">
+                  <span className="font-medium">One question:</span> {extras.question}
+                </p>
+              )}
+              {!isGenerating && undo && autofill.state.status === "done" && (
+                <div>
+                  <Button type="button" variant="outline" size="xs" onClick={handleUndo}>
+                    Undo
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
@@ -297,9 +482,7 @@ Only propose the story so the form can be auto-filled.`,
                     name="name"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                          Story Name
-                        </FormLabel>
+                        {fieldLabel("name", "Story Name")}
                         <FormControl>
                           <Input
                             {...field}
@@ -308,6 +491,7 @@ Only propose the story so the form can be auto-filled.`,
                           />
                         </FormControl>
                         <FormMessage />
+                      {suggestion("name")}
                       </FormItem>
                     )}
                   />
@@ -317,13 +501,12 @@ Only propose the story so the form can be auto-filled.`,
                     name="dueDate"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                          Due Date
-                        </FormLabel>
+                        {fieldLabel("dueDate", "Due Date")}
                         <FormControl>
                           <DatePicker {...field} className="w-full h-10" />
                         </FormControl>
                         <FormMessage />
+                      {suggestion("dueDate")}
                       </FormItem>
                     )}
                   />
@@ -333,9 +516,7 @@ Only propose the story so the form can be auto-filled.`,
                     name="status"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                          Status
-                        </FormLabel>
+                        {fieldLabel("status", "Status")}
                         <Select
                           value={field.value ?? ""}
                           onValueChange={field.onChange}
@@ -354,6 +535,7 @@ Only propose the story so the form can be auto-filled.`,
                             <SelectItem value={TaskStatus.DONE}>Done</SelectItem>
                           </SelectContent>
                         </Select>
+                      {suggestion("status")}
                       </FormItem>
                     )}
                   />
@@ -365,9 +547,7 @@ Only propose the story so the form can be auto-filled.`,
                     name="projectId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                          Project
-                        </FormLabel>
+                        {fieldLabel("projectId", "Project")}
                         <Select
                           value={field.value ?? ""}
                           onValueChange={field.onChange}
@@ -393,6 +573,7 @@ Only propose the story so the form can be auto-filled.`,
                             ))}
                           </SelectContent>
                         </Select>
+                      {suggestion("projectId")}
                       </FormItem>
                     )}
                   />
@@ -402,9 +583,7 @@ Only propose the story so the form can be auto-filled.`,
                     name="assigneeId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
-                          Assignee
-                        </FormLabel>
+                        {fieldLabel("assigneeId", "Assignee")}
                         <Select
                           value={field.value ?? ""}
                           onValueChange={field.onChange}
@@ -436,6 +615,33 @@ Only propose the story so the form can be auto-filled.`,
                             ))}
                           </SelectContent>
                         </Select>
+                      {suggestion("assigneeId")}
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <FormField
+                    control={form.control}
+                    name="description"
+                    render={({ field }) => (
+                      <FormItem>
+                        {fieldLabel("description", "Description")}
+                        <FormControl>
+                          <Textarea
+                            {...field}
+                            value={field.value ?? ""}
+                            maxLength={MAX_STORY_DESCRIPTION}
+                            rows={6}
+                            placeholder="What and why. Acceptance criteria can go at the end."
+                            className="min-h-[140px] resize-y"
+                          />
+                        </FormControl>
+                        <p className="text-right text-xs text-muted-foreground">
+                          {(field.value ?? "").length} / {MAX_STORY_DESCRIPTION}
+                        </p>
+                        <FormMessage />
+                        {suggestion("description")}
                       </FormItem>
                     )}
                   />
@@ -454,14 +660,13 @@ Only propose the story so the form can be auto-filled.`,
                   name="priority"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-3 block">
-                        Priority
-                      </FormLabel>
+                      {fieldLabel("priority", "Priority", "mb-3 block")}
                       <FormControl>
                         <PrioritySelect value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
-                    </FormItem>
+                    {suggestion("priority")}
+                      </FormItem>
                   )}
                 />
                 <FormField
@@ -469,9 +674,7 @@ Only propose the story so the form can be auto-filled.`,
                   name="weight"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-xs text-muted-foreground uppercase tracking-wider font-semibold mb-3 block">
-                        Estimate (points)
-                      </FormLabel>
+                      {fieldLabel("weight", "Estimate (points)", "mb-3 block")}
                       <FormControl>
                         <div className="flex flex-col gap-3" role="group" aria-label="Estimate in points">
                           <div className="flex flex-wrap gap-2">
@@ -497,7 +700,7 @@ Only propose the story so the form can be auto-filled.`,
                             })}
                           </div>
 
-                          <div className="h-5">
+                          <div className="min-h-5">
                             {selectedWeightObj && (
                               <p className="text-sm text-muted-foreground">
                                 <span className="font-medium text-foreground">{selectedWeightObj.value}</span>
@@ -505,11 +708,17 @@ Only propose the story so the form can be auto-filled.`,
                                 {selectedWeightObj.label}
                               </p>
                             )}
+                            {aiFields.has("weight") && extras.estimateReason && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                <span className="font-medium text-primary">AI:</span> {extras.estimateReason}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </FormControl>
                       <FormMessage />
-                    </FormItem>
+                    {suggestion("weight")}
+                      </FormItem>
                   )}
                 />
                 <div>
