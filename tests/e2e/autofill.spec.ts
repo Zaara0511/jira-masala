@@ -187,4 +187,51 @@ test.describe("Create Story auto-fill", () => {
     await context.setOffline(false);
     await expect(ideaBox(page)).toHaveValue("Fix login bug");
   });
+
+  test("when AI is unavailable, Quick fill fills what the text says and says so; the privacy note is shown", async ({ page, context, emulator }) => {
+    const { workspace, project } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = dialogOf(page);
+    await expect(dialog.getByText("Your idea is sent to an AI service. Don't include private information.")).toBeVisible();
+
+    // "quota": both scripted providers are out of quota.
+    await ideaBox(page).fill("Fix the quota banner, assign to me, urgent, 5 points, due 2031-01-02");
+    await runButton(page).click();
+    await expect(status(page)).toContainText("AI is unavailable right now, so I filled in what I could find in your text.");
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("Fix the quota banner");
+    await expect(dialog.getByRole("combobox").filter({ hasText: "Alice" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "5 points", exact: true })).toHaveAttribute("aria-pressed", "true");
+    // No invented description.
+    await expect(dialog.getByRole("textbox", { name: /^Description/ })).toHaveValue("");
+  });
+
+  test("Undo after 'Use suggestion' brings back the text I wrote", async ({ page, context, emulator }) => {
+    const { workspace, project } = await seedAlice(emulator, context);
+    await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?task-view=table`);
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = dialogOf(page);
+    const description = dialog.getByRole("textbox", { name: /^Description/ });
+    await description.fill("My own notes about this story.");
+    await dialog.getByRole("textbox", { name: /^Story Name/ }).fill("My title");
+
+    await ideaBox(page).fill("Add CSV export to reports");
+    await runButton(page).click();
+    await expect(status(page)).toContainText(/Filled \d+ fields/);
+    await expect(description).toHaveValue("My own notes about this story.");
+
+    await dialog.getByRole("button", { name: /Use suggestion for description/ }).click();
+    await expect(description).toHaveValue(/Scripted description/);
+    await dialog.getByRole("button", { name: /Use suggestion for story name/ }).click();
+    await expect(status(page)).toContainText("Suggestion used.");
+
+    // Undo goes back one step at a time: the title, then the description.
+    await dialog.getByRole("button", { name: "Undo" }).click();
+    await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("My title");
+    await expect(description).toHaveValue(/Scripted description/);
+    await dialog.getByRole("button", { name: "Undo" }).click();
+    await expect(description).toHaveValue("My own notes about this story.");
+    await expect(dialog.getByRole("button", { name: /Use suggestion for description/ })).toBeVisible();
+    await expect(label(page, "Description").getByText("AI")).toHaveCount(0);
+  });
 });

@@ -57,6 +57,8 @@ import {
   AUTOFILL_FIELDS,
   AUTOFILL_MAX_IDEA,
   AUTOFILL_MESSAGES,
+  QUICK_FILL_EMPTY_MESSAGE,
+  QUICK_FILL_MESSAGE,
   isEmptyValue,
   planAutofill,
   resultToFields,
@@ -81,6 +83,10 @@ const EXAMPLE_IDEAS = [
   "Add dark mode to the settings page by Friday",
   "Urgent: checkout crashes on iPhone, assign to me",
 ];
+
+type UndoStep =
+  | { kind: "fill"; before: FieldValues; aiBefore: Set<AutofillField>; count: number }
+  | { kind: "suggestion"; field: AutofillField; before: unknown; wasAi: boolean; offer: unknown };
 
 /** The form's empty value for a field (what Undo restores to). */
 const emptyValue = (field: AutofillField) => (field === "name" || field === "description" ? "" : undefined);
@@ -126,7 +132,13 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   aiFieldsRef.current = aiFields;
   /** Suggestions for fields the user filled differently. */
   const [offers, setOffers] = useState<FieldValues>({});
-  const [undo, setUndo] = useState<{ before: FieldValues; aiBefore: Set<AutofillField>; count: number } | null>(null);
+  /**
+   * Undo steps, newest last: a fill (all fields it wrote) or one "Use
+   * suggestion" (the text it replaced, which may be the user's own).
+   */
+  const [undoStack, setUndoStack] = useState<UndoStep[]>([]);
+  const undo = undoStack.length ? undoStack[undoStack.length - 1] : null;
+  const [source, setSource] = useState<"ai" | "quick" | null>(null);
   const [extras, setExtras] = useState<{ estimateReason: string | null; question: string | null }>({ estimateReason: null, question: null });
   const [lastIdea, setLastIdea] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
@@ -207,6 +219,8 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     const result = await autofill.run({
       workspaceId,
       idea,
+      // Try again always asks for a new answer instead of a saved one.
+      fresh: canRetry,
       currentProjectId: (mine("projectId") as string | undefined) ?? defaultProjectId ?? null,
       filled: {
         name: mine("name") as string | undefined,
@@ -239,40 +253,60 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
 
     const nextAi = new Set(aiFieldsRef.current);
     applied.forEach((f) => nextAi.add(f));
-    setUndo(applied.length ? { before: plan.before, aiBefore: new Set(aiFieldsRef.current), count: applied.length } : null);
+    setUndoStack(applied.length ? [{ kind: "fill", before: plan.before, aiBefore: new Set(aiFieldsRef.current), count: applied.length }] : []);
+    setSource(result.source ?? "ai");
     setAiFields(nextAi);
     setOffers(plan.offers);
     setExtras({ estimateReason: result.estimateReason, question: result.question });
   };
 
-  /** Restore what the last fill replaced. Fields edited since are kept. */
+  /**
+   * Undo the last step: a fill, or a "Use suggestion" (which puts back the
+   * text it replaced, and the suggestion). Fields edited since are kept.
+   */
   const handleUndo = () => {
     if (!undo) return;
     const nextAi = new Set(aiFieldsRef.current);
     let keptEdits = false;
     applying.current = true;
-    for (const field of Object.keys(undo.before) as AutofillField[]) {
-      // A field edited since the fill stays as the user left it.
-      if (!aiFieldsRef.current.has(field)) {
+    if (undo.kind === "suggestion") {
+      if (aiFieldsRef.current.has(undo.field)) {
+        form.setValue(undo.field, toFormValue(undo.field, undo.before) as never, { shouldDirty: true });
+        if (undo.wasAi) nextAi.add(undo.field);
+        else nextAi.delete(undo.field);
+        setOffers((prev) => ({ ...prev, [undo.field]: undo.offer }));
+      } else {
         keptEdits = true;
-        continue;
       }
-      form.setValue(field, toFormValue(field, undo.before[field]) as never, { shouldDirty: true });
-      if (undo.aiBefore.has(field)) nextAi.add(field);
-      else nextAi.delete(field);
+    } else {
+      for (const field of Object.keys(undo.before) as AutofillField[]) {
+        // A field edited since the fill stays as the user left it.
+        if (!aiFieldsRef.current.has(field)) {
+          keptEdits = true;
+          continue;
+        }
+        form.setValue(field, toFormValue(field, undo.before[field]) as never, { shouldDirty: true });
+        if (undo.aiBefore.has(field)) nextAi.add(field);
+        else nextAi.delete(field);
+      }
+      setOffers({});
+      setExtras({ estimateReason: null, question: null });
     }
     applying.current = false;
     setAiFields(nextAi);
-    setOffers({});
-    setExtras({ estimateReason: null, question: null });
-    setUndo(null);
+    setUndoStack((stack) => stack.slice(0, -1));
     setAiNotice(keptEdits ? "Undone. Your own edits were kept." : "Undone.");
   };
 
   const acceptSuggestion = (field: AutofillField) => {
     const value = offers[field];
     if (value === undefined) return;
+    const before = form.getValues(field);
+    // Read now: state updaters run later, after the field is marked "AI".
+    const step: UndoStep = { kind: "suggestion", field, before, wasAi: aiFieldsRef.current.has(field), offer: value };
     form.setValue(field, toFormValue(field, value) as never, { shouldDirty: true, shouldValidate: true });
+    setUndoStack((stack) => [...stack, step]);
+    setAiNotice(null);
     setAiFields((prev) => new Set(prev).add(field));
     setOffers((prev) => {
       const next = { ...prev };
@@ -342,7 +376,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
         form.reset();
         setAiFields(new Set());
         setOffers({});
-        setUndo(null);
+        setUndoStack([]);
         onCancel?.();
       }
     });
@@ -382,7 +416,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
             <Textarea
               ref={ideaRef}
               aria-label="Story idea"
-              aria-describedby="autofill-help autofill-shortcut"
+              aria-describedby="autofill-help autofill-privacy autofill-shortcut"
               placeholder="e.g. Build driver registration with OTP and document checks by Friday"
               value={aiPrompt}
               maxLength={AUTOFILL_MAX_IDEA}
@@ -396,6 +430,9 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
               readOnly={isGenerating}
               className="min-h-[100px] resize-none border-border focus-visible:ring-1"
             />
+            <p id="autofill-privacy" className="-mt-1.5 text-xs text-muted-foreground">
+              Your idea is sent to an AI service. Don&apos;t include private information.
+            </p>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span>Try:</span>
               {EXAMPLE_IDEAS.map((idea) => (
@@ -450,11 +487,20 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
                   : errorMessage ??
                     (autofill.state.status === "cancelled"
                       ? "Cancelled. Your text is kept."
-                      : autofill.state.status === "done" && undo
-                        ? `Filled ${undo.count} ${undo.count === 1 ? "field" : "fields"}.`
-                        : autofill.state.status === "done" && !extras.question && Object.keys(offers).length > 0
-                          ? "Your fields are kept. See the suggestions below."
-                          : null)}
+                      : autofill.state.status !== "done"
+                        ? null
+                        : [
+                            source === "quick" ? (undoStack.length ? QUICK_FILL_MESSAGE : QUICK_FILL_EMPTY_MESSAGE) : null,
+                            undo?.kind === "suggestion"
+                              ? "Suggestion used."
+                              : undo
+                                ? `Filled ${undo.count} ${undo.count === 1 ? "field" : "fields"}.`
+                                : source !== "quick" && !extras.question && Object.keys(offers).length > 0
+                                  ? "Your fields are kept. See the suggestions below."
+                                  : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || null)}
                 {!isGenerating && aiNotice ? ` ${aiNotice}` : null}
               </p>
               {!isGenerating && extras.question && (
@@ -462,7 +508,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
                   <span className="font-medium">One question:</span> {extras.question}
                 </p>
               )}
-              {!isGenerating && undo && autofill.state.status === "done" && (
+              {!isGenerating && undo && (
                 <div>
                   <Button type="button" variant="outline" size="xs" onClick={handleUndo}>
                     Undo

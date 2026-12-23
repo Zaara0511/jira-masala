@@ -10,6 +10,8 @@ export interface AutofillRequest {
   workspaceId: string;
   idea: string;
   currentProjectId?: string | null;
+  /** Skip the server's saved answer (Try again). */
+  fresh?: boolean;
   filled: Record<string, string | number | null | undefined>;
 }
 

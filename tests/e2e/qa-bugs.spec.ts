@@ -284,10 +284,10 @@ test.describe("QA bugs", () => {
     const run = dialog.getByRole("button", { name: /^(Auto-fill|Try again)$/ });
     await dialog.getByRole("textbox", { name: /^Story Name/ }).fill("My own title");
 
-    // The scripted model answers plain text to "unusable".
+    // The scripted models answer plain text to "unusable": Quick fill takes over.
     await idea.fill("this is unusable");
     await run.click();
-    await expect(dialog.getByRole("status").filter({ hasText: "Couldn't turn that into a story" })).toBeVisible();
+    await expect(dialog.getByRole("status").filter({ hasText: "AI is unavailable right now, so I filled in what I could find in your text." })).toBeVisible();
     await expect(idea).toHaveValue("this is unusable");
     await expect(dialog.getByRole("textbox", { name: /^Story Name/ })).toHaveValue("My own title");
 
