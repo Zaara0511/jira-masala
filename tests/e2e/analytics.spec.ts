@@ -29,7 +29,7 @@ test.describe("Analytics and health (Phase C)", () => {
     await page.goto(`/workspaces/${workspace.$id}?create-task=true`);
     const dialog = page.getByRole("dialog");
     await dialog.getByPlaceholder("Enter story name").fill("Fresh story");
-    await dialog.getByRole("button", { name: "Select date" }).click();
+    await dialog.getByRole("button", { name: "Due Date" }).click();
     await page.getByRole("gridcell", { name: "20" }).first().click();
     await dialog.getByRole("combobox").filter({ hasText: "Select status" }).click();
     await page.getByRole("option", { name: "Todo" }).click();

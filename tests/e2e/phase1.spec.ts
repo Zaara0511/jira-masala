@@ -106,7 +106,7 @@ test.describe("Story dependencies, end to end", () => {
     await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?create-task=true`);
     const dialog = page.getByRole("dialog", { name: "Create a story" });
     await dialog.getByPlaceholder("Enter story name").fill("Settings page");
-    await dialog.getByRole("button", { name: "Select date" }).click();
+    await dialog.getByRole("button", { name: "Due Date" }).click();
     await page.getByRole("gridcell").filter({ hasText: /^\d+$/ }).last().click();
     await dialog.getByRole("combobox").filter({ hasText: "Select status" }).click();
     await page.getByRole("option", { name: "Todo" }).click();
