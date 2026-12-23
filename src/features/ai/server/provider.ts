@@ -41,3 +41,15 @@ export const getAIProvider = () => {
     return openai("gpt-4o");
   }
 };
+
+/**
+ * Is an AI key configured for the selected provider? Checked before a call
+ * so a missing key gives a clear message instead of a provider error. Only
+ * presence is checked; the key itself is never read out or logged.
+ */
+export const aiConfigured = (): boolean => {
+  const provider = process.env.AI_PROVIDER || "openai";
+  if (provider === "mock") return process.env.ALLOW_MOCK_AI === "1";
+  if (provider === "gemini") return !!process.env.GEMINI_API_KEY?.trim();
+  return !!process.env.OPENAI_API_KEY?.trim();
+};

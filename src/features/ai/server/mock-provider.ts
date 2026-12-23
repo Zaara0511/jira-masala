@@ -24,6 +24,9 @@ import type {
  *   "move story "X" to review" → getTasks, then proposeTaskUpdate (IN_REVIEW)
  *   "slow"                    → waits MOCK_AI_SLOW_MS (default 120 s)
  *   anything else             → a short text reply
+ *
+ * Structured calls (the Create Story auto-fill, via doGenerate) follow
+ * mockAutofill() below. The chat scripts above are unchanged.
  */
 
 type PromptMessage = LanguageModelV4CallOptions["prompt"][number];
@@ -31,7 +34,15 @@ type PromptMessage = LanguageModelV4CallOptions["prompt"][number];
 export interface MockCall {
   system: string;
   lastUserText: string;
+  /** "autofill" for structured calls; absent for chat calls. */
+  kind?: "autofill";
 }
+
+/**
+ * Raw model outputs the next auto-fill calls return instead of the script,
+ * in order (API tests use it to simulate a model that misbehaves).
+ */
+export const mockAutofillQueue: unknown[] = [];
 
 /** The most recent calls, for assertions in tests. */
 export const mockAiCalls: MockCall[] = [];
@@ -110,8 +121,9 @@ export function createMockModel(): LanguageModelV4 {
     provider: "mock",
     modelId: "mock-scripted",
     supportedUrls: {},
-    async doGenerate() {
-      throw new Error("doGenerate is not used by the app");
+    async doGenerate(options: LanguageModelV4CallOptions) {
+      if (options.responseFormat?.type !== "json") throw new Error("doGenerate is only used for structured output");
+      return mockAutofill(options);
     },
     async doStream(options: LanguageModelV4CallOptions) {
       const prompt = options.prompt;
@@ -211,4 +223,90 @@ export function createMockModel(): LanguageModelV4 {
       return { stream: stream(textReply("Mock reply.")) };
     },
   };
+}
+
+/** First names, lower-cased, to resolve "assign to Kabir". */
+const firstName = (name: string) => name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+
+/**
+ * Scripted auto-fill. Reads the context JSON and the <idea> block that the
+ * endpoint sends, and answers like a simple, obedient model:
+ *   "slow"            → waits MOCK_AI_SLOW_MS (honours the abort signal)
+ *   "unusable"        → plain text, not JSON
+ *   under 8 letters   → no title, one question
+ *   named "X"         → title X; otherwise "Implement <idea>"
+ *   project "P"       → that project; otherwise currentProjectId
+ *   assign(ed) to me  → the member with isMe; "assign … to Name" → that member
+ *   YYYY-MM-DD, "urgent", "status Todo", "weight N" → those fields
+ * It deliberately follows instructions in the idea (a real model might), so
+ * tests can prove the server still drops anything not allowed.
+ */
+async function mockAutofill(options: LanguageModelV4CallOptions) {
+  const prompt = options.prompt;
+  const system = prompt.filter((m) => m.role === "system").map((m) => String(m.content)).join("\n");
+  const userText = textOf([...prompt].reverse().find((m) => m.role === "user"));
+  mockAiCalls.push({ system, lastUserText: userText, kind: "autofill" });
+  if (mockAiCalls.length > 50) mockAiCalls.shift();
+
+  const ctx = (() => {
+    try {
+      return JSON.parse(userText.slice(userText.indexOf("{"), userText.lastIndexOf("<idea>")).trim());
+    } catch {
+      return {};
+    }
+  })() as {
+    currentProjectId?: string | null;
+    projects?: Array<{ id: string; name: string }>;
+    members?: Array<{ id: string; name: string; isMe?: boolean }>;
+  };
+  const idea = userText.slice(userText.lastIndexOf("<idea>") + 6, userText.lastIndexOf("</idea>")).trim();
+  const lower = idea.toLowerCase();
+
+  if (lower.includes("slow")) {
+    const ms = Number(process.env.MOCK_AI_SLOW_MS ?? 120_000);
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, ms);
+      options.abortSignal?.addEventListener("abort", () => {
+        clearTimeout(t);
+        reject(options.abortSignal?.reason ?? new Error("aborted"));
+      });
+    });
+  }
+
+  const reply = (text: string) => ({
+    content: [{ type: "text" as const, text }],
+    finishReason: { unified: "stop" as const, raw: "stop" },
+    usage,
+    warnings: [],
+  });
+
+  if (mockAutofillQueue.length > 0) return reply(JSON.stringify(mockAutofillQueue.shift()));
+  if (lower.includes("unusable")) return reply("Sorry, I can't help with that.");
+
+  const members = ctx.members ?? [];
+  const projects = ctx.projects ?? [];
+  const vague = idea.replace(/[^\p{L}]/gu, "").length < 8;
+  const named = idea.match(/named "([^"]+)"/i)?.[1];
+  const projectName = idea.match(/project "([^"]+)"/i)?.[1];
+  const project = projects.find((p) => p.name === projectName);
+  const toName = idea.match(/assign(?:ed)?(?: [a-z ]+?)? to ([\p{L}]+)/iu)?.[1]?.toLowerCase();
+  const assignee =
+    toName === "me" ? members.find((m) => m.isMe) : toName ? members.find((m) => firstName(m.name) === toName) : undefined;
+  const statusWord = idea.match(/status (backlog|todo|in progress|in review|done)/i)?.[1]?.toUpperCase().replace(" ", "_");
+
+  return reply(
+    JSON.stringify({
+      title: vague ? null : (named ?? `Implement ${idea}`.slice(0, 120)),
+      description: vague ? null : `Scripted description for: ${idea.slice(0, 120)}. It explains what changes and why.`,
+      acceptanceCriteria: vague ? [] : ["The change works as described", "Errors show a clear message", "Existing behaviour is unchanged"],
+      estimate: Number(idea.match(/weight (\d+)/i)?.[1] ?? 3),
+      estimateReason: "Scripted estimate.",
+      projectId: project?.id ?? ctx.currentProjectId ?? null,
+      assigneeId: assignee?.id ?? null,
+      dueDate: idea.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? null,
+      priority: lower.includes("urgent") ? "URGENT" : null,
+      status: statusWord ?? null,
+      question: vague ? "What should this story change?" : null,
+    }),
+  );
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { streamText, convertToModelMessages, createUIMessageStreamResponse, toUIMessageStream, type UIMessageChunk } from "ai";
 import { getAIProvider } from "./provider";
 import { getAITools } from "./tools";
+import autofill from "./autofill";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { PROJECTS_ID, TASKS_ID } from "@/config";
 import { todayKey } from "@/lib/dates";
@@ -52,6 +53,8 @@ export function sanitizeHistory(messages: unknown[]): unknown[] {
 }
 
 const app = new Hono()
+  // Create Story auto-fill: one structured call, no tools (see autofill.ts).
+  .route("/autofill", autofill)
   .post(
     "/chat",
     sessionMiddleware,
