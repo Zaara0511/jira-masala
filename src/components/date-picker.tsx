@@ -23,9 +23,24 @@ interface DatePickerProps {
   /** Shows a clear button next to the picker while a date is set (filters only). */
   onClear?: () => void;
   clearLabel?: string;
+  /** Set by FormControl so the label, error and focus reach the button. */
+  id?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 };
 
-export const DatePicker = ({ value, onChange, className, placeholder = "Select date", compact = false, onClear, clearLabel = "Clear date" }: DatePickerProps) => {
+export const DatePicker = ({
+  value,
+  onChange,
+  className,
+  placeholder = "Select date",
+  compact = false,
+  onClear,
+  clearLabel = "Clear date",
+  id,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+}: DatePickerProps) => {
   // QA-9: close after choosing a date; Radix then returns focus to the button.
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -34,6 +49,9 @@ export const DatePicker = ({ value, onChange, className, placeholder = "Select d
       <PopoverTrigger asChild>
         <Button
           ref={triggerRef}
+          id={id}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           variant="outline"
           size="lg"
           className={cn(

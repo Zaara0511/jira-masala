@@ -13,7 +13,8 @@ import {
 export const useConfirm = (
   title: string,
   message: string,
-  variant: ButtonProps["variant"] = "primary"
+  variant: ButtonProps["variant"] = "primary",
+  labels: { confirm?: string; cancel?: string } = {},
 ): [() => JSX.Element, () => Promise<unknown>] => {
   const [promise, setPromise] = useState<{ resolve: (value: boolean) => void } | null>(null);
 
@@ -38,7 +39,8 @@ export const useConfirm = (
   };
 
   const ConfirmationDialog = () => (
-    <ResponsiveModal open={promise !== null} onOpenChange={handleClose} title={title} description={message}>
+    // Closing it any other way (Escape, outside) counts as Cancel.
+    <ResponsiveModal open={promise !== null} onOpenChange={(open) => !open && handleCancel()} title={title} description={message}>
       <Card className="w-full h-full border-none shadow-none">
         <CardContent className="pt-8">
           <CardHeader className="p-0">
@@ -48,10 +50,10 @@ export const useConfirm = (
           </CardHeader>
           <div className="pt-4 w-full flex flex-col gap-y-2 lg:flex-row gap-x-2 items-center justify-end">
             <Button onClick={handleCancel} variant="outline" className="w-full lg:w-auto">
-              Cancel
+              {labels.cancel ?? "Cancel"}
             </Button>
             <Button onClick={handleConfirm} variant={variant} className="w-full lg:w-auto">
-              Confirm
+              {labels.confirm ?? "Confirm"}
             </Button>
           </div>
         </CardContent>

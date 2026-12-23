@@ -174,6 +174,27 @@ export interface AutofillContext {
   assignable: Record<string, string[]>;
   currentProjectId: string | null;
   filledStatus: TaskStatus | null;
+  /** The caller's own member ID ("assigned to you"). */
+  meMemberId?: string | null;
+  /** The idea, to tell a title drawn from it from an invented one. */
+  idea?: string;
+}
+
+/** Common words that say nothing about what a title is about. */
+const STOPWORDS = new Set(
+  "the and for with this that from into onto your our are was were have has its not but you all any can will about task tasks story stories item thing please make".split(" "),
+);
+const keyWords = (text: string) =>
+  (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !STOPWORDS.has(w));
+
+/**
+ * Does the title come from the idea? Only short ideas are judged (gibberish
+ * is short); a longer idea the model rewords keeps its title.
+ */
+function titleFromIdea(title: string, idea: string): boolean {
+  const ideaWords = keyWords(idea);
+  if (ideaWords.length > 3) return true;
+  return keyWords(title).some((t) => ideaWords.some((i) => t === i || (t.length >= 4 && i.length >= 4 && t.slice(0, 4) === i.slice(0, 4))));
 }
 
 /** Placeholders some models write instead of null (Groq sends "null"). */
@@ -237,7 +258,22 @@ export function cleanResult(raw: Partial<AutofillModelOutput>, ctx: AutofillCont
   // No column status and nothing asked for: new stories start in Backlog.
   if (!status && !ctx.filledStatus) status = TaskStatus.BACKLOG;
 
-  return {
+  // Projects where the caller may set a priority (all visible to them).
+  const canPlan = Array.from(ctx.projects.values())
+    .filter((p) => p.canPlan)
+    .map((p) => p.id);
+  // No project yet: keep what the idea asked for, if some project allows it.
+  const pendingAssignee =
+    !targetProject && !!raw.assigneeId && ctx.memberIds.has(raw.assigneeId) && Object.values(ctx.assignable).some((ids) => ids.includes(raw.assigneeId!))
+      ? raw.assigneeId
+      : null;
+  const pendingPriority =
+    !targetProject && !!raw.priority && (PRIORITIES as readonly string[]).includes(raw.priority) && canPlan.length > 0
+      ? (raw.priority as TaskPriority)
+      : null;
+  const pending = { priority: pendingPriority, assigneeId: pendingAssignee, assigneeIsMe: !!pendingAssignee && pendingAssignee === ctx.meMemberId };
+
+  const out = {
     result: {
       title,
       description,
@@ -251,9 +287,34 @@ export function cleanResult(raw: Partial<AutofillModelOutput>, ctx: AutofillCont
       status,
       question: text(raw.question, 200),
       assignable: ctx.assignable,
+      canPlan,
+      pending,
     },
     dropped,
   };
+
+  // Gibberish ("asdfgh"): a question with no title, or with a title the
+  // idea doesn't support (the model guessed). Show only the question: no
+  // default status or project either.
+  const guessed = !!out.result.title && ctx.idea !== undefined && !titleFromIdea(out.result.title, ctx.idea);
+  if (out.result.question && (!out.result.title || guessed)) {
+    out.result = {
+      ...out.result,
+      title: null,
+      description: null,
+      acceptanceCriteria: [],
+      estimate: null,
+      estimateReason: null,
+      projectId: null,
+      assigneeId: null,
+      dueDate: null,
+      priority: null,
+      status: null,
+      pending: { priority: null, assigneeId: null, assigneeIsMe: false },
+    };
+    if (guessed) out.dropped.push("title");
+  }
+  return out;
 }
 
 export const AUTOFILL_SYSTEM_PROMPT = `You fill in the "Create story" form of a project management app. Reply with the JSON object only.
@@ -271,6 +332,7 @@ Fields:
 - priority: only if the idea states or clearly implies urgency or importance. Otherwise null.
 - status: only if the idea explicitly asks for one. Otherwise null.
 - question: usually null.
+  An idea with no recognisable task at all (random letters such as "asdfgh") gets title null and every other field empty; ask only the question.
   A short but clear idea (such as "Fix login bug") still gets a title, a short description, acceptanceCriteria and an estimate, written in general terms without specifics the idea does not give (no causes, screens, numbers or people). You may also ask ONE short question to learn more.
   Only an idea with no clear task (such as "make the homepage nicer", which does not say what should change) gets only a title and ONE short question, with description, acceptanceCriteria and estimate left empty.
 
@@ -497,6 +559,8 @@ const app = new Hono().post("/", sessionMiddleware, zValidator("json", requestSc
       assignable,
       currentProjectId,
       filledStatus: filled.status ?? null,
+      meMemberId: members.find((m) => m.isMe)?.id ?? null,
+      idea: body.idea,
     }).result;
 
   // Same idea and form values, same user and workspace, same day: reuse.

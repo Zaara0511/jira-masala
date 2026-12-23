@@ -31,6 +31,14 @@ export interface AutofillResult {
   question: string | null;
   /** Member IDs that can be assigned, per project the caller can create stories in. */
   assignable: Record<string, string[]>;
+  /** Projects (of those) where the caller may set a priority. */
+  canPlan: string[];
+  /**
+   * With no project chosen yet, a priority and assignee the idea asked for
+   * wait here; the form applies them when a project that allows them is
+   * chosen. Each is valid in at least one of the caller's projects.
+   */
+  pending: { priority: TaskPriority | null; assigneeId: string | null; assigneeIsMe: boolean };
   /** "ai" from a model (or its cached answer); "quick" from Quick fill, without AI. */
   source?: "ai" | "quick";
 }
@@ -59,7 +67,7 @@ export const AUTOFILL_MESSAGES: Record<AutofillErrorCode, string> = {
   AI_BUSY: "The AI service is busy right now. Try again in a moment.",
   NO_PROJECTS: "You can't create stories in any project of this workspace.",
   FORBIDDEN: "Your role doesn't include AI features. You can still fill in the form yourself.",
-  OFFLINE: "You're offline. Your text is kept, so try again when you're back online.",
+  OFFLINE: "Couldn't reach the server. Check your internet connection and try again. Your text is kept.",
   INVALID: "Check your idea and try again.",
   FAILED: "Auto-fill isn't available right now. Your text is kept, so you can try again or fill in the form yourself.",
 };

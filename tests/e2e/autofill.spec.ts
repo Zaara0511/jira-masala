@@ -183,7 +183,7 @@ test.describe("Create Story auto-fill", () => {
 
     await context.setOffline(true);
     await runButton(page).click();
-    await expect(status(page)).toContainText("You're offline");
+    await expect(status(page)).toContainText("Couldn't reach the server");
     await context.setOffline(false);
     await expect(ideaBox(page)).toHaveValue("Fix login bug");
   });

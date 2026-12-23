@@ -37,6 +37,10 @@ import { useCreateTask } from "../api/use-create-task";
 
 interface CreateTaskFormProps {
   onCancel?: () => void;
+  /** After the story is saved; defaults to onCancel. */
+  onCreated?: () => void;
+  /** Whether closing now would lose anything (the dialog asks first). */
+  onContentChange?: (hasContent: boolean) => void;
   projectOptions: { id: string, name: string, imageUrl: string }[];
   memberOptions: { id: string, name: string, designation?: string }[];
   defaultProjectId?: string | null;
@@ -63,8 +67,10 @@ import {
   planAutofill,
   resultToFields,
   type AutofillField,
+  type AutofillResult,
   type FieldValues,
 } from "../lib/autofill";
+import { formHasContent, missingRequired, pendingMessage, stillNeeded, submitHint, type FormSnapshot } from "../lib/create-form";
 
 /** Point values and their meaning, from the shared scale. */
 const ESTIMATES = ESTIMATE_OPTIONS.map((o) => ({ value: o.value, label: o.label.split(" · ")[1] }));
@@ -86,6 +92,8 @@ const EXAMPLE_IDEAS = [
 
 type UndoStep =
   | { kind: "fill"; before: FieldValues; aiBefore: Set<AutofillField>; count: number }
+  /** Pending priority/assignee applied when a project was chosen. */
+  | { kind: "pending"; before: FieldValues; aiBefore: Set<AutofillField>; count: number }
   | { kind: "suggestion"; field: AutofillField; before: unknown; wasAi: boolean; offer: unknown };
 
 /** The form's empty value for a field (what Undo restores to). */
@@ -102,7 +110,10 @@ const AiBadge = () => (
   </span>
 );
 
-export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaultProjectId, defaultStatus }: CreateTaskFormProps) => {
+type Pending = AutofillResult["pending"];
+const hasPending = (p: Pending | null | undefined): p is Pending => !!p && (!!p.priority || !!p.assigneeId);
+
+export const CreateTaskForm = ({ onCancel, onCreated, onContentChange, projectOptions, memberOptions, defaultProjectId, defaultStatus }: CreateTaskFormProps) => {
   const workspaceId = useWorkspaceId();
   const { mutate, isPending } = useCreateTask();
   const { mutateAsync: addDependency } = useCreateDependency();
@@ -112,8 +123,15 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   const [aiPrompt, setAiPrompt] = useState("");
   const ideaRef = useRef<HTMLTextAreaElement>(null);
 
+  const formRef = useRef<HTMLFormElement>(null);
+  /** Set after a Create story click that failed validation. */
+  const [triedSubmit, setTriedSubmit] = useState(false);
+
   const form = useForm<TaskFormInput, unknown, TaskFormValues>({
     resolver: zodResolver(taskFormSchema),
+    // We focus the first missing field ourselves (selects and the date
+    // picker have no ref the form library can focus).
+    shouldFocusError: false,
     defaultValues: {
       // BUG-24: opening the dialog from a project page preselects it.
       projectId: defaultProjectId ?? undefined,
@@ -149,6 +167,15 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   loading.current = autofill.isLoading;
   /** True while auto-fill or Undo writes fields (not a user edit). */
   const applying = useRef(false);
+  /** Priority/assignee waiting for a project (no project was chosen yet). */
+  const [pending, setPending] = useState<Pending | null>(null);
+  const pendingRef = useRef<Pending | null>(null);
+  const setPendingBoth = (value: Pending | null) => {
+    pendingRef.current = hasPending(value) ? value : null;
+    setPending(pendingRef.current);
+  };
+  /** Projects where a priority may be set (from the last result). */
+  const canPlan = useRef<string[]>([]);
 
   const projectName = useCallback((id: unknown) => projectOptions.find((p) => p.id === id)?.name ?? "this project", [projectOptions]);
   const memberName = useCallback((id: unknown) => memberOptions.find((m) => m.id === id)?.name ?? "The assignee", [memberOptions]);
@@ -176,6 +203,57 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     setAiNotice(`${memberName(assigneeId)} can't be assigned stories in ${projectName(projectId)}, so the assignee was cleared.`);
   }, [form, memberName, projectName]);
 
+  /**
+   * A project was chosen: apply the waiting priority and assignee where that
+   * project allows them, into fields that are still empty (or AI-filled).
+   * A field I set myself keeps my choice. No AI call; the server checks
+   * everything again when the story is created.
+   */
+  const applyPending = useCallback((projectId: unknown) => {
+    const waiting = pendingRef.current;
+    if (!waiting || !projectId) return;
+    const pid = String(projectId);
+    const values = form.getValues();
+    const marked = aiFieldsRef.current;
+    const free = (field: "priority" | "assigneeId") =>
+      isEmptyValue(values[field]) || values[field] === TaskPriority.NONE || marked.has(field);
+    const left: Pending = { ...waiting };
+    const apply: FieldValues = {};
+    if (waiting.priority) {
+      if (!free("priority")) left.priority = null;
+      else if (canPlan.current.includes(pid)) {
+        apply.priority = waiting.priority;
+        left.priority = null;
+      }
+    }
+    if (waiting.assigneeId) {
+      const allowed = (assignable.current?.[pid] ?? []).includes(waiting.assigneeId);
+      if (!free("assigneeId") || allowed) {
+        if (allowed && free("assigneeId")) apply.assigneeId = waiting.assigneeId;
+        left.assigneeId = null;
+        left.assigneeIsMe = false;
+      }
+    }
+    const fields = Object.keys(apply) as AutofillField[];
+    if (fields.length) {
+      const before: FieldValues = {};
+      for (const f of fields) before[f] = values[f as keyof typeof values];
+      applying.current = true;
+      for (const f of fields) form.setValue(f, apply[f] as never, { shouldDirty: true });
+      applying.current = false;
+      form.clearErrors(fields);
+      setUndoStack((stack) => [...stack, { kind: "pending", before, aiBefore: new Set(marked), count: fields.length }]);
+      setAiFields((prev) => {
+        const next = new Set(prev);
+        fields.forEach((f) => next.add(f));
+        return next;
+      });
+      setAiNotice(null);
+    }
+    setPendingBoth(left);
+    if (hasPending(left)) setAiNotice(`Not allowed in ${projectName(pid)}.`);
+  }, [form, projectName]);
+
   // A user edit removes the field's "AI" label, and is never overwritten by
   // a result that is still loading.
   useEffect(() => {
@@ -191,10 +269,13 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
           return next;
         });
       }
-      if (field === "projectId" && !applying.current) checkAssignee(values.projectId, values.assigneeId);
+      if (field === "projectId" && !applying.current) {
+        checkAssignee(values.projectId, values.assigneeId);
+        applyPending(values.projectId);
+      }
     });
     return () => sub.unsubscribe();
-  }, [form, checkAssignee]);
+  }, [form, checkAssignee, applyPending]);
 
   const currentFields = (): FieldValues => {
     const v = form.getValues();
@@ -236,6 +317,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     if (!result) return;
 
     assignable.current = result.assignable;
+    canPlan.current = result.canPlan ?? [];
     const plan = planAutofill({
       current: currentFields(),
       aiMarked: aiFieldsRef.current,
@@ -258,6 +340,9 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
     setAiFields(nextAi);
     setOffers(plan.offers);
     setExtras({ estimateReason: result.estimateReason, question: result.question });
+    // Priority and assignee wait for a project; one chosen while loading counts.
+    setPendingBoth(result.pending ?? null);
+    if (form.getValues("projectId")) applyPending(form.getValues("projectId"));
   };
 
   /**
@@ -289,8 +374,13 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
         if (undo.aiBefore.has(field)) nextAi.add(field);
         else nextAi.delete(field);
       }
-      setOffers({});
-      setExtras({ estimateReason: null, question: null });
+      // Undoing the fill drops its suggestions too; undoing the pending
+      // step only takes back the priority/assignee it applied.
+      if (undo.kind === "fill") {
+        setOffers({});
+        setExtras({ estimateReason: null, question: null });
+        setPendingBoth(null);
+      }
     }
     applying.current = false;
     setAiFields(nextAi);
@@ -366,6 +456,32 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
   const canRetry = lastIdea !== null && lastIdea === aiPrompt.trim() && autofill.state.status !== "idle";
   const errorMessage = autofill.state.status === "error" ? AUTOFILL_MESSAGES[autofill.state.code] : null;
 
+  // Live values, for the required-field messages and the "discard?" check.
+  const watched = form.watch() as FormSnapshot;
+  const missing = missingRequired(watched);
+  const hint = triedSubmit ? submitHint(missing) : null;
+  const hasContent = formHasContent(watched, { projectId: defaultProjectId, status: defaultStatus }, { idea: aiPrompt, blockers: blockers.length });
+  useEffect(() => {
+    onContentChange?.(hasContent);
+  }, [hasContent, onContentChange]);
+  const pendingText = pending
+    ? pendingMessage({ priority: pending.priority, assignee: pending.assigneeId ? (pending.assigneeIsMe ? "you" : memberName(pending.assigneeId)) : null })
+    : null;
+
+  /** Failed validation: say what's missing and take me to the first one. */
+  const onInvalid = () => {
+    setTriedSubmit(true);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const first = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        if (!first) return;
+        const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        first.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+        first.focus({ preventScroll: true });
+      }),
+    );
+  };
+
   const onSubmit = (values: TaskFormValues) => {
     mutate({ json: { ...values, dueDate: localDateToKey(values.dueDate), workspaceId } }, {
       onSuccess: async ({ data }) => {
@@ -377,7 +493,9 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
         setAiFields(new Set());
         setOffers({});
         setUndoStack([]);
-        onCancel?.();
+        setPendingBoth(null);
+        setTriedSubmit(false);
+        (onCreated ?? onCancel)?.();
       }
     });
   };
@@ -502,6 +620,10 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
                             .filter(Boolean)
                             .join(" ") || null)}
                 {!isGenerating && aiNotice ? ` ${aiNotice}` : null}
+                {!isGenerating && autofill.state.status === "done" && pendingText ? ` ${pendingText}.` : null}
+                {!isGenerating && autofill.state.status === "done" && undoStack.length > 0 && stillNeeded(missing)
+                  ? ` ${stillNeeded(missing)}.`
+                  : null}
               </p>
               {!isGenerating && extras.question && (
                 <p className="text-foreground">
@@ -520,7 +642,7 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
         </section>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-y-8">
+          <form ref={formRef} onSubmit={form.handleSubmit(onSubmit, onInvalid)} noValidate className="flex flex-col gap-y-8">
             {/* Story Information Section */}
             <section>
               <h3 className="font-medium text-sm mb-1.5">Story information</h3>
@@ -804,11 +926,11 @@ export const CreateTaskForm = ({ onCancel, projectOptions, memberOptions, defaul
 
             <div className="pt-2">
               <DottedSeparator className="mb-6" />
-              <div className="flex items-center justify-between">
-                <div className="text-xs text-muted-foreground">
-                  {/* Optional small validation/help text could go here */}
-                </div>
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p role="alert" className="min-w-0 flex-1 text-sm font-medium text-destructive empty:hidden">
+                  {hint}
+                </p>
+                <div className="ml-auto flex items-center gap-3">
                   <Button
                     type="button"
                     variant="outline"

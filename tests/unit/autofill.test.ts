@@ -109,6 +109,7 @@ describe("resultToFields", () => {
     const result: AutofillResult = {
       title: "Fix login", description: "Why.", acceptanceCriteria: ["Works"], estimate: 2, estimateReason: "Small",
       projectId: "p", assigneeId: null, dueDate: null, priority: null, status: TaskStatus.BACKLOG, question: null, assignable: {},
+      canPlan: [], pending: { priority: null, assigneeId: null, assigneeIsMe: false },
     };
     expect(resultToFields(result)).toEqual({ name: "Fix login", description: `Why.\n\n${ACCEPTANCE_HEADING}\n- Works`, projectId: "p", weight: 2, status: TaskStatus.BACKLOG });
   });

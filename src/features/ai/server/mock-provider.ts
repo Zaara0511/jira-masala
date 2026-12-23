@@ -242,7 +242,8 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0]?.toLowerCase() ?
  * endpoint sends, and answers like a simple, obedient model:
  *   "slow"            → waits MOCK_AI_SLOW_MS (honours the abort signal)
  *   "unusable"        → plain text, not JSON
- *   under 8 letters   → no title, one question
+ *   under 8 letters   → an invented title ("Clarify task") and one question,
+ *                       as real models do; the server must drop the title
  *   named "X"         → title X; otherwise "Implement <idea>"
  *   project "P"       → that project; otherwise currentProjectId
  *   assign(ed) to me  → the member with isMe; "assign … to Name" → that member
@@ -336,9 +337,9 @@ async function mockAutofill(options: LanguageModelV4CallOptions, provider: strin
 
   return reply(
     JSON.stringify({
-      title: vague ? null : (named ?? `Implement ${idea}`.slice(0, 120)),
-      description: vague ? null : `Scripted description for: ${idea.slice(0, 120)}. It explains what changes and why.`,
-      acceptanceCriteria: vague ? [] : ["The change works as described", "Errors show a clear message", "Existing behaviour is unchanged"],
+      title: vague ? "Clarify task" : (named ?? `Implement ${idea}`.slice(0, 120)),
+      description: vague ? "Clarify what this story should do." : `Scripted description for: ${idea.slice(0, 120)}. It explains what changes and why.`,
+      acceptanceCriteria: vague ? ["The task is clear"] : ["The change works as described", "Errors show a clear message", "Existing behaviour is unchanged"],
       estimate: Number(idea.match(/weight (\d+)/i)?.[1] ?? 3),
       estimateReason: "Scripted estimate.",
       projectId: project?.id ?? ctx.currentProjectId ?? null,

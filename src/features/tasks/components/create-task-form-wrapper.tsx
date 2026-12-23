@@ -10,10 +10,16 @@ import { useCreateTaskModal } from "../hooks/use-create-task-modal";
 
 interface CreateTaskFormWrapperProps {
   onCancel: () => void;
+  /** After the story is saved (no "discard?" question). */
+  onCreated?: () => void;
+  /** Tells the dialog whether closing would lose anything. */
+  onContentChange?: (hasContent: boolean) => void;
 };
 
 export const CreateTaskFormWrapper = ({
-  onCancel
+  onCancel,
+  onCreated,
+  onContentChange,
 }: CreateTaskFormWrapperProps) => {
   const workspaceId = useWorkspaceId();
   // BUG-24: opened from a project page → that project is preselected.
@@ -51,6 +57,8 @@ export const CreateTaskFormWrapper = ({
   return (
     <CreateTaskForm
       onCancel={onCancel}
+      onCreated={onCreated}
+      onContentChange={onContentChange}
       projectOptions={projectOptions ?? []}
       memberOptions={memberOptions ?? []}
       defaultProjectId={

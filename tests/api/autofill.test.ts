@@ -124,7 +124,11 @@ describe("POST /api/ai/autofill: access", () => {
     expect(text).not.toContain(grant.$id);
     expect(text).not.toContain("Sam Hidden");
     expect(res.body.data.assigneeId).toBeNull();
-    expect(text.split(samM.$id).length - 1).toBe(1);
+    // Sam appears once in the public project's list, and at most as the
+    // pending assignee the model proposed (Sam can work in the public project).
+    const { pending, ...rest } = res.body.data;
+    expect(JSON.stringify(rest).split(samM.$id).length - 1).toBe(1);
+    expect([null, samM.$id]).toContain(pending.assigneeId);
     // No email address anywhere.
     expect(text).not.toMatch(/@/);
   });
@@ -265,7 +269,7 @@ describe("POST /api/ai/autofill: every field is validated again", () => {
       raw({
         status: "SHIPPED",
         priority: "NOW",
-        title: `Implement ${"very ".repeat(60)}long title`,
+        title: `Fix login ${"very ".repeat(60)}long title`,
         description: "word ".repeat(2000),
         acceptanceCriteria: ["1. One", "- Two", "* Three", "Four", "Five", "Six", "x".repeat(300)],
         question: "q".repeat(500),
@@ -690,5 +694,51 @@ describe("POST /api/ai/autofill: saved answers", () => {
     vi.setSystemTime(new Date("2026-12-23T10:11:00Z"));
     await autofill(w.pat.session, { workspaceId: w.ws, idea: "A later idea", fresh: false });
     expect(autofillCacheSize()).toBe(1);
+  });
+});
+
+describe("POST /api/ai/autofill: no project chosen yet, and gibberish", () => {
+  it("returns priority and assignee as pending suggestions instead of dropping them", async () => {
+    const w = world();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Urgent: checkout crashes on iPhone, assign to me" });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      source: "ai",
+      priority: null,
+      assigneeId: null,
+      projectId: null,
+      pending: { priority: "URGENT", assigneeId: w.patM.$id, assigneeIsMe: true },
+    });
+    // Only projects the caller can see and plan in.
+    expect(res.body.data.canPlan.sort()).toEqual([w.P.$id, w.S.$id].sort());
+    expect(JSON.stringify(res.body.data)).not.toContain(w.foreignProject.$id);
+  });
+
+  it("does the same for Quick fill, and never for someone else's private project", async () => {
+    const w = world();
+    const res = await autofill(w.kabir.session, { workspaceId: w.ws, idea: "Fix the quota banner, urgent, assign to me" });
+    expect(res.body.data).toMatchObject({ source: "quick", pending: { priority: "URGENT", assigneeId: w.kabirM.$id, assigneeIsMe: true } });
+    expect(res.body.data.canPlan).toEqual([w.P.$id]);
+  });
+
+  it("has nothing pending when a project is set", async () => {
+    const w = world();
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "Urgent: checkout crashes on iPhone, assign to me", currentProjectId: w.P.$id });
+    expect(res.body.data).toMatchObject({ priority: "URGENT", assigneeId: w.patM.$id, pending: { priority: null, assigneeId: null } });
+  });
+
+  it("answers gibberish with only the question (no invented title)", async () => {
+    const w = world();
+    mockAutofillQueue.push({
+      title: "Clarify task", description: "Clarify what is needed.", acceptanceCriteria: ["Task is clear"], estimate: 1,
+      estimateReason: "Small.", projectId: w.P.$id, assigneeId: null, dueDate: null, priority: null, status: null,
+      question: "What would you like this story to do?",
+    });
+    const res = await autofill(w.pat.session, { workspaceId: w.ws, idea: "asdfgh", currentProjectId: w.P.$id });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      title: null, description: null, acceptanceCriteria: [], estimate: null, projectId: null, status: null,
+      question: "What would you like this story to do?",
+    });
   });
 });

@@ -53,10 +53,8 @@ export function useAutofill() {
     const id = ++seq.current;
     setState({ status: "loading" });
 
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setState({ status: "error", code: "OFFLINE" });
-      return null;
-    }
+    // Always try: the browser's online flag can be wrong. Only a request
+    // that really fails shows the connection message.
     try {
       const res = await fetch("/api/ai/autofill", {
         method: "POST",
@@ -80,8 +78,7 @@ export function useAutofill() {
       return data;
     } catch {
       if (id !== seq.current || mine.signal.aborted) return null;
-      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-      setState({ status: "error", code: offline ? "OFFLINE" : "FAILED" });
+      setState({ status: "error", code: "OFFLINE" });
       return null;
     }
   }, []);
