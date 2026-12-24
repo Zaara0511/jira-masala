@@ -17,3 +17,5 @@ export const PROJECT_MEMBERS_ID = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_MEMBE
  */
 export const SPRINTS_ID = process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID || "";
 export const SPRINTS_ENABLED = SPRINTS_ID !== "";
+export const EPICS_ID = process.env.NEXT_PUBLIC_APPWRITE_EPICS_ID || "";
+export const EPICS_ENABLED = EPICS_ID !== "";

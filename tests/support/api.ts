@@ -20,7 +20,10 @@ export function useEmulator() {
 
 /** Optional features switched on by their settings in this test file. */
 export function enabledFeatures(): string[] {
-  return [...(process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID ? ["sprints"] : [])];
+  return [
+    ...(process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID ? ["sprints"] : []),
+    ...(process.env.NEXT_PUBLIC_APPWRITE_EPICS_ID ? ["epics"] : []),
+  ];
 }
 
 // Imported lazily so env vars from setup-env.ts are applied first.

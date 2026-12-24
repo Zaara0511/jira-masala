@@ -1,9 +1,13 @@
-import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, UserIcon, XIcon } from "lucide-react";
+import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, ShapesIcon, UserIcon, XIcon } from "lucide-react";
 import { ESTIMATE_OPTIONS, PRIORITY_OPTIONS } from "@/lib/story-scales";
 
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
+import { useProjectId } from "@/features/projects/hooks/use-project-id";
+import { useGetEpics } from "@/features/epics/api/use-epics";
+import { NO_EPIC, epicColorClass, sortEpics } from "@/features/epics/lib/epics";
+import { EPICS_ENABLED } from "@/config";
 
 import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
@@ -55,7 +59,12 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
     dueDate,
     weight,
     priority,
+    epicId,
   }, setFilters] = useTaskFilters();
+  // Epics belong to one project: the filter is offered on project pages only.
+  const paramProjectId = useProjectId();
+  const showEpicFilter = EPICS_ENABLED && !!hideProjectFilter && !!paramProjectId;
+  const { data: epics } = useGetEpics(showEpicFilter ? paramProjectId : null);
 
   const onStatusChange = (value: string) => {
     setFilters({ status: value === "all" ? null : value as TaskStatus });
@@ -73,7 +82,7 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
   // the page's default: me on My Stories, everyone elsewhere).
   const anyFilter = useAnyTaskFilter(defaultToMine, hideProjectFilter);
   const clearAll = () =>
-    setFilters({ status: null, assigneeId: null, projectId: hideProjectFilter ? projectId : null, dueDate: null, weight: null, priority: null });
+    setFilters({ status: null, assigneeId: null, projectId: hideProjectFilter ? projectId : null, dueDate: null, weight: null, priority: null, epicId: null });
 
   if (isLoading) return null;
 
@@ -138,6 +147,29 @@ export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFi
             {projectOptions?.map((project) => (
               <SelectItem key={project.value} value={project.value}>
                 {project.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {showEpicFilter && (
+        <Select value={epicId ?? "all"} onValueChange={(value) => setFilters({ epicId: value === "all" ? null : value })}>
+          <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by epic">
+            <div className="flex items-center pr-2">
+              <ShapesIcon className="size-4 mr-2" aria-hidden />
+              <SelectValue placeholder="All epics" />
+            </div>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All epics</SelectItem>
+            <SelectItem value={NO_EPIC}>No epic</SelectItem>
+            {(epics?.length ?? 0) > 0 && <SelectSeparator />}
+            {sortEpics(epics ?? []).map((e) => (
+              <SelectItem key={e.$id} value={e.$id}>
+                <span className="flex items-center gap-2">
+                  <span className={`size-2.5 shrink-0 rounded-full ${epicColorClass(e.color)}`} aria-hidden />
+                  {e.name}
+                </span>
               </SelectItem>
             ))}
           </SelectContent>

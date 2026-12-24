@@ -16,13 +16,19 @@ test("no feature tab, no feature requests, and stories work as before", async ({
   const featureCalls: string[] = [];
   page.on("request", (r) => {
     const path = new URL(r.url()).pathname;
-    if (/^\/api\/sprints/.test(path)) featureCalls.push(path);
+    if (/^\/api\/(sprints|epics)/.test(path)) featureCalls.push(path);
     if (path.startsWith("/api/") && r.postData()) bodies.push(r.postData()!);
   });
 
   await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=sprints`);
   await expect(page.getByRole("tab", { name: "Stories" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Sprints" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Epics" })).toHaveCount(0);
+  // An old link with an epic filter: no epic filter is shown and the story list still loads.
+  await page.goto(`/workspaces/${workspace.$id}/projects/${project.$id}?tab=epics&epicId=old&task-view=kanban`);
+  await expect(page.getByRole("tab", { name: "Stories" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("[data-story-card]").filter({ hasText: "Existing story" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Filter by epic" })).toHaveCount(0);
 
   // Create a story through the normal form (as analytics.spec.ts does).
   await page.goto(`/workspaces/${workspace.$id}?create-task=true`);
@@ -41,6 +47,6 @@ test("no feature tab, no feature requests, and stories work as before", async ({
   await expect.poll(async () => (await emulator.all("tasks")).map((t) => t.name)).toContain("Made with features off");
 
   expect(featureCalls).toEqual([]);
-  expect(bodies.some((b) => /sprintId/.test(b))).toBe(false);
-  expect((await emulator.all("tasks")).every((t) => !("sprintId" in t))).toBe(true);
+  expect(bodies.some((b) => /sprintId|epicId/.test(b))).toBe(false);
+  expect((await emulator.all("tasks")).every((t) => !("sprintId" in t) && !("epicId" in t))).toBe(true);
 });

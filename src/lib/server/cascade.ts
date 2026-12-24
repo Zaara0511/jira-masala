@@ -9,6 +9,8 @@ import {
   IMAGES_BUCKET_ID,
   MEMBERS_ID,
   NOTIFICATIONS_ID,
+  EPICS_ENABLED,
+  EPICS_ID,
   PROJECTS_ID,
   SPRINTS_ENABLED,
   SPRINTS_ID,
@@ -100,6 +102,7 @@ export async function deleteProjectCascade(
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, [Query.equal("projectId", projectId)]);
   await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
   if (SPRINTS_ENABLED) await deleteAllDocuments(databases, SPRINTS_ID, [Query.equal("projectId", projectId)]);
+  if (EPICS_ENABLED) await deleteAllDocuments(databases, EPICS_ID, [Query.equal("projectId", projectId)]);
   await deleteDocumentIfExists(databases, PROJECTS_ID, projectId);
   // Final sweep: a story created between the task pass and the project delete.
   await deleteAllDocuments(databases, TASKS_ID, [Query.equal("projectId", projectId)]);
@@ -136,6 +139,7 @@ export async function deleteWorkspaceCascade(
   await deleteAllDocuments(databases, NOTIFICATIONS_ID, byWorkspace);
   await deleteAllDocuments(databases, TASKS_ID, byWorkspace);
   if (SPRINTS_ENABLED) await deleteAllDocuments(databases, SPRINTS_ID, byWorkspace);
+  if (EPICS_ENABLED) await deleteAllDocuments(databases, EPICS_ID, byWorkspace);
   await deleteAllDocuments(databases, PROJECTS_ID, byWorkspace);
   await deleteAllDocuments(databases, ACTIVITIES_ID, byWorkspace);
 

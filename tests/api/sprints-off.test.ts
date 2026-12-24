@@ -14,7 +14,7 @@ useEmulator();
 describe("Sprints switched off (setting missing)", () => {
   it("the database really lacks the sprint schema in this mode", async () => {
     expect(process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID).toBeUndefined();
-    expect(emulator.missingSchema).toEqual({ collections: ["sprints"], attributes: { tasks: ["sprintId"] } });
+    expect(emulator.missingSchema).toEqual({ collections: ["sprints", "epics"], attributes: { tasks: ["sprintId", "epicId"] } });
     const req = (path: string, init: RequestInit = {}) =>
       emulator.handle(new Request(`http://appwrite.test/v1${path}`, { ...init, headers: { "x-appwrite-key": "test-api-key", "content-type": "application/json" } }));
     expect((await req("/databases/db/collections/sprints/documents")).status).toBe(404);
@@ -39,7 +39,7 @@ describe("Sprints switched off (setting missing)", () => {
     expect((await call(`/api/sprints/x/stories/${taskA.$id}`, { method: "DELETE", session: s })).status).toBe(404);
   });
 
-  it("stories, boards and projects work exactly as before and never send sprint fields", async () => {
+  it("stories, boards and projects work exactly as before and never send sprint or epic fields", async () => {
     const { alice, a, projectA, taskA } = seedTwoWorkspaces();
     const projectC = seedProject(a.workspace.$id, "Project C");
     const ws = a.workspace.$id;
@@ -56,6 +56,6 @@ describe("Sprints switched off (setting missing)", () => {
     expect((await call(`/api/tasks/${extra.$id}`, { method: "DELETE", session: s })).status).toBe(200);
     expect((await call(`/api/projects/${projectC.$id}`, { method: "DELETE", session: s })).status).toBe(200);
     expect((await call(`/api/live?workspaceId=${ws}`, { session: s })).status).toBe(200);
-    expect(emulator.all("tasks").every((t) => !("sprintId" in t))).toBe(true);
+    expect(emulator.all("tasks").every((t) => !("sprintId" in t) && !("epicId" in t))).toBe(true);
   });
 });

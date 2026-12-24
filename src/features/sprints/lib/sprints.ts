@@ -1,5 +1,7 @@
 /** Sprint rules shared by the API and the UI (pure, no I/O). */
 
+import { storyProgress, type StoryProgress } from "@/lib/story-progress";
+
 export const SprintStatus = {
   PLANNED: "PLANNED",
   ACTIVE: "ACTIVE",
@@ -11,34 +13,10 @@ export const SPRINT_NAME_MAX = 64;
 /** Stories added in one request (also Appwrite's limit of values per query). */
 export const SPRINT_STORIES_MAX = 100;
 
-export interface SprintProgress {
-  stories: number;
-  doneStories: number;
-  points: number;
-  donePoints: number;
-  /** By points when any story is estimated, otherwise by stories. */
-  percent: number;
-}
+export type SprintProgress = StoryProgress;
+export const sprintProgress = storyProgress;
 
 type StoryLike = { $id: string; status: string; weight?: number | null };
-
-const points = (weight: unknown) => (typeof weight === "number" && Number.isFinite(weight) && weight > 0 ? weight : 0);
-
-export function sprintProgress(stories: StoryLike[]): SprintProgress {
-  let doneStories = 0;
-  let total = 0;
-  let donePoints = 0;
-  for (const s of stories) {
-    const p = points(s.weight);
-    total += p;
-    if (s.status === "DONE") {
-      doneStories += 1;
-      donePoints += p;
-    }
-  }
-  const percent = total > 0 ? Math.round((donePoints / total) * 100) : stories.length > 0 ? Math.round((doneStories / stories.length) * 100) : 0;
-  return { stories: stories.length, doneStories, points: total, donePoints, percent };
-}
 
 export const unfinishedStoryIds = (stories: StoryLike[]) => stories.filter((s) => s.status !== "DONE").map((s) => s.$id);
 

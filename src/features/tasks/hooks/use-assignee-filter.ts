@@ -1,3 +1,4 @@
+import { EPICS_ENABLED } from "@/config";
 import { useCurrentMember } from "@/features/members/api/use-current-member";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
@@ -50,7 +51,9 @@ export function useAssigneeFilter(defaultToMine = false) {
  * assignee, project (where shown), due date, estimate or priority.
  */
 export function useAnyTaskFilter(defaultToMine = false, hideProjectFilter = false) {
-  const [{ status, projectId, dueDate, weight, priority }] = useTaskFilters();
+  const [{ status, projectId, dueDate, weight, priority, epicId }] = useTaskFilters();
   const { isFiltered: assigneeFiltered } = useAssigneeFilter(defaultToMine);
-  return !!status || assigneeFiltered || (!hideProjectFilter && !!projectId) || !!dueDate || !!weight || !!priority;
+  // The epic filter exists only on project pages with epics switched on.
+  const epicFiltered = EPICS_ENABLED && hideProjectFilter && !!epicId;
+  return !!status || assigneeFiltered || (!hideProjectFilter && !!projectId) || !!dueDate || !!weight || !!priority || epicFiltered;
 }

@@ -91,8 +91,8 @@ describe("sprint request schemas", () => {
 
 describe("feature schema for the emulator", () => {
   it("treats sprint fields as missing unless sprints are on", () => {
-    expect(missingSchemaFor([])).toEqual({ collections: ["sprints"], attributes: { tasks: ["sprintId"] } });
-    expect(missingSchemaFor(["sprints"])).toBeNull();
+    expect(missingSchemaFor(["epics"])).toEqual({ collections: ["sprints"], attributes: { tasks: ["sprintId"] } });
+    expect(missingSchemaFor(["sprints", "epics"])).toBeNull();
     expect(parseFeatures("none")).toEqual([]);
     expect(parseFeatures(undefined)).toContain("sprints");
   });

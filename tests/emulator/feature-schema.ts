@@ -12,6 +12,7 @@ export interface MissingSchema {
 
 export const FEATURE_SCHEMA: Record<string, MissingSchema> = {
   sprints: { collections: ["sprints"], attributes: { tasks: ["sprintId"] } },
+  epics: { collections: ["epics"], attributes: { tasks: ["epicId"] } },
 };
 
 export const ALL_FEATURES = Object.keys(FEATURE_SCHEMA);

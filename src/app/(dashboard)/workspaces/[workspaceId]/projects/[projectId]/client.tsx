@@ -15,7 +15,8 @@ import { useGetBottlenecks } from "@/features/insights/api/use-get-bottlenecks";
 import { DependencyMap } from "@/features/dependencies/components/dependency-map";
 import { useGetDependencyGraph } from "@/features/dependencies/api/use-dependencies";
 import { SprintsPanel } from "@/features/sprints/components/sprints-panel";
-import { SPRINTS_ENABLED } from "@/config";
+import { EpicsPanel } from "@/features/epics/components/epics-panel";
+import { EPICS_ENABLED, SPRINTS_ENABLED } from "@/config";
 
 import { Button } from "@/components/ui/button";
 import { PageError } from "@/components/page-error";
@@ -25,9 +26,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { countBlockedInProject } from "@/lib/dependency-counts";
 
-// The Sprints tab exists only when sprints are switched on (their setting is present).
-const TABS = ["stories", "health", "dependencies", ...(SPRINTS_ENABLED ? (["sprints"] as const) : [])] as const;
-type Tab = "stories" | "health" | "dependencies" | "sprints";
+// The Sprints and Epics tabs exist only when those features are switched on (their settings are present).
+const TABS = [
+  "stories",
+  "health",
+  "dependencies",
+  ...(SPRINTS_ENABLED ? (["sprints"] as const) : []),
+  ...(EPICS_ENABLED ? (["epics"] as const) : []),
+] as const;
+type Tab = "stories" | "health" | "dependencies" | "sprints" | "epics";
 
 /**
  * Project workspace. Before Phase 1 this was one ~4,200 px page: health
@@ -67,6 +74,7 @@ export const ProjectIdClient = () => {
           <TabsTrigger value="health">Health &amp; risks</TabsTrigger>
           <TabsTrigger value="dependencies">Dependencies</TabsTrigger>
           {SPRINTS_ENABLED && <TabsTrigger value="sprints">Sprints</TabsTrigger>}
+          {EPICS_ENABLED && <TabsTrigger value="epics">Epics</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="stories" className="mt-4">
@@ -87,6 +95,12 @@ export const ProjectIdClient = () => {
         {SPRINTS_ENABLED && (
           <TabsContent value="sprints" className="mt-4">
             <SprintsPanel workspaceId={project.workspaceId} projectId={project.$id} />
+          </TabsContent>
+        )}
+
+        {EPICS_ENABLED && (
+          <TabsContent value="epics" className="mt-4">
+            <EpicsPanel workspaceId={project.workspaceId} projectId={project.$id} />
           </TabsContent>
         )}
       </Tabs>

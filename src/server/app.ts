@@ -14,6 +14,7 @@ import insights from "@/features/insights/server/route";
 import dependencies from "@/features/dependencies/server/route";
 import live from "@/features/live-updates/server/route";
 import sprints from "@/features/sprints/server/route";
+import epics from "@/features/epics/server/route";
 
 import { handleApiError } from "@/lib/server/errors";
 
@@ -39,7 +40,8 @@ const routes = app
   .route("/insights", insights)
   .route("/dependencies", dependencies)
   .route("/live", live)
-  .route("/sprints", sprints);
+  .route("/sprints", sprints)
+  .route("/epics", epics);
 
 export default app;
 

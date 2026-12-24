@@ -12,6 +12,7 @@ export const APP_URL = `http://localhost:${APP_PORT}`;
  */
 export const E2E_FEATURES = process.env.E2E_FEATURES === "none" ? "none" : "all";
 export const SPRINTS_ON = E2E_FEATURES === "all";
+export const EPICS_ON = E2E_FEATURES === "all";
 
 export const e2eEnv: Record<string, string> = {
   NEXT_TELEMETRY_DISABLED: "1",
@@ -32,6 +33,7 @@ export const e2eEnv: Record<string, string> = {
   NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID: "projectMembers",
   NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID: "images",
   ...(SPRINTS_ON ? { NEXT_PUBLIC_APPWRITE_SPRINTS_ID: "sprints" } : {}),
+  ...(EPICS_ON ? { NEXT_PUBLIC_APPWRITE_EPICS_ID: "epics" } : {}),
   AI_PROVIDER: "mock",
   ALLOW_MOCK_AI: "1",
   // A "slow" prompt stalls the scripted model for 8 s; the first-chunk

@@ -1,5 +1,6 @@
 "use client";
 
+import { EPICS_ENABLED } from "@/config";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SortingState } from "@tanstack/react-table";
@@ -56,6 +57,7 @@ export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: T
     dueDate,
     weight,
     priority,
+    epicId,
   }] = useTaskFilters();
   // Table paging and sorting live in the URL, so a page can be linked to.
   const [page, setPage] = useQueryState("page", parseAsInteger.withDefault(1));
@@ -92,6 +94,8 @@ export const TaskViewSwitcher = ({ hideProjectFilter, defaultToMine = false }: T
     dueDate,
     weight,
     priority,
+    // Epics belong to one project: the filter applies on project pages only.
+    epicId: EPICS_ENABLED && hideProjectFilter ? epicId : null,
   };
   const filterKey = JSON.stringify(filters);
 

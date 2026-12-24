@@ -11,6 +11,8 @@ export const useTaskFilters = () => {
     dueDate: parseAsString,
     weight: parseAsString,
     priority: parseAsStringEnum(Object.values(TaskPriority)),
+    /** Epic filter (project pages, only when epics are switched on). */
+    epicId: parseAsString,
   }, {
     // Each filter change is a history entry, so Back undoes it (QA-6).
     history: "push",

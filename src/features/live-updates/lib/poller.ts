@@ -61,7 +61,7 @@ export function isBusySnapshot(s: BusySnapshot): boolean {
 const LIVE_KEYS = new Set([
   "tasks", "task", "projects", "project", "project-members", "project-access", "members",
   "workspace", "workspaces", "workspace-analytics", "project-analytics", "project-health",
-  "activities", "comments", "dependencies", "insights", "sprints",
+  "activities", "comments", "dependencies", "insights", "sprints", "epics",
 ]);
 
 export function isLiveDataQuery(queryKey: readonly unknown[]): boolean {

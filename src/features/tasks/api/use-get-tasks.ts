@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { EPICS_ENABLED } from "@/config";
 import { client } from "@/lib/rpc";
 import { readApiError } from "@/lib/api-error";
 
@@ -17,6 +18,8 @@ interface UseGetTasksProps {
   /** Estimate filter: a point value or "none". */
   weight?: string | null;
   priority?: TaskPriority | null;
+  /** An epic ID or "none"; sent only when epics are switched on. */
+  epicId?: string | null;
   /** When set, the server returns one page of this size (table view). */
   limit?: number;
   offset?: number;
@@ -34,14 +37,16 @@ export const useGetTasks = ({
   dueDate,
   weight,
   priority,
+  epicId,
   limit,
   offset,
   sort,
   order,
   enabled = true,
 }: UseGetTasksProps) => {
+  const epic = EPICS_ENABLED ? epicId ?? undefined : undefined;
   const query = useQuery({
-    queryKey: ["tasks", workspaceId, projectId, status, search, assigneeId, dueDate, weight, priority, limit, offset, sort, order],
+    queryKey: ["tasks", workspaceId, projectId, status, search, assigneeId, dueDate, weight, priority, limit, offset, sort, order, ...(epic ? [epic] : [])],
     queryFn: async () => {
       const response = await client.api.tasks.$get({
         query: {
@@ -53,6 +58,7 @@ export const useGetTasks = ({
           dueDate: dueDate ?? undefined,
           weight: weight ?? undefined,
           priority: priority ?? undefined,
+          ...(epic ? { epicId: epic } : {}),
           limit: limit !== undefined ? String(limit) : undefined,
           offset: offset !== undefined ? String(offset) : undefined,
           sort,

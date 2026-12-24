@@ -38,7 +38,7 @@ import {
 } from "@/lib/server/authz";
 import { ProjectPermission } from "@/lib/rbac";
 import { dependencySummaries, updateDependencyProjects } from "@/features/dependencies/server/service";
-import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, SPRINTS_ENABLED, TASKS_ID } from "@/config";
+import { DATABASE_ID, EPICS_ENABLED, MEMBERS_ID, PROJECTS_ID, SPRINTS_ENABLED, TASKS_ID } from "@/config";
 
 import { Task, TaskPriority, TaskStatus } from "../types";
 import { createTaskSchema, updateTaskSchema } from "../schemas";
@@ -120,6 +120,8 @@ const listTasksQuerySchema = z.object({
   /** Estimate: a point value, or "none" for unestimated ("unweighted" kept for old links). */
   weight: z.string().nullish(),
   priority: z.enum(TaskPriority).nullish(),
+  /** An epic ID, or "none" for stories without an epic. Ignored when epics are off. */
+  epicId: z.string().trim().max(36).nullish(),
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
   offset: z.coerce.number().int().min(0).max(100_000).optional(),
   sort: z.enum(["createdAt", "name", "dueDate", "status", "estimate"]).optional(),
@@ -145,6 +147,10 @@ function buildTaskFilters(params: z.infer<typeof listTasksQuerySchema>): string[
   if (params.status) queries.push(Query.equal("status", params.status));
   if (params.assigneeId) queries.push(Query.equal("assigneeId", params.assigneeId));
   if (params.search) queries.push(Query.search("name", params.search));
+  // Without the epics setting the field may not exist: never query it.
+  if (EPICS_ENABLED && params.epicId) {
+    queries.push(params.epicId === "none" ? Query.isNull("epicId") : Query.equal("epicId", params.epicId));
+  }
 
   if (params.weight && params.weight !== "all") {
     if (params.weight === "none" || params.weight === "unweighted") {
@@ -591,11 +597,12 @@ const app = new Hono()
         updatePayload.position = await positionForNewStory(databases, existingTask.workspaceId, status);
       }
       if (projectId !== undefined) updatePayload.projectId = projectId;
-      // A sprint belongs to one project: a story moved elsewhere leaves it.
-      // (Only when sprints are set up; otherwise the field may not exist.)
-      if (SPRINTS_ENABLED && projectId !== undefined && projectId !== existingTask.projectId && (existingTask as { sprintId?: string | null }).sprintId) {
-        updatePayload.sprintId = null;
-      }
+      // Sprints and epics belong to one project: a story moved elsewhere
+      // leaves them. (Only when set up; otherwise the fields may not exist.)
+      const movedProject = projectId !== undefined && projectId !== existingTask.projectId;
+      const grouping = existingTask as { sprintId?: string | null; epicId?: string | null };
+      if (SPRINTS_ENABLED && movedProject && grouping.sprintId) updatePayload.sprintId = null;
+      if (EPICS_ENABLED && movedProject && grouping.epicId) updatePayload.epicId = null;
       if (dueDate !== undefined) updatePayload.dueDate = dueDate;
       if (assigneeId !== undefined) updatePayload.assigneeId = assigneeId;
       if (description !== undefined) updatePayload.description = description;
