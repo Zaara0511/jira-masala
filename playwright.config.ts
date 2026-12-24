@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { APP_PORT, APP_URL, EMULATOR_PORT, e2eEnv } from "./tests/e2e/e2e-env";
+import { APP_PORT, APP_URL, E2E_FEATURES, EMULATOR_PORT, e2eEnv } from "./tests/e2e/e2e-env";
 
 /**
  * E2E suite: a production build of the app talking to the in-memory Appwrite
@@ -26,7 +26,7 @@ export default defineConfig({
     {
       command: `npx tsx tests/e2e/emulator-server.ts`,
       port: EMULATOR_PORT,
-      env: { EMULATOR_PORT: String(EMULATOR_PORT) },
+      env: { EMULATOR_PORT: String(EMULATOR_PORT), EMULATOR_FEATURES: E2E_FEATURES },
       reuseExistingServer: false,
     },
     {

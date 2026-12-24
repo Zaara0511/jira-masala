@@ -60,7 +60,7 @@ describe("isBusySnapshot", () => {
 
 describe("isLiveDataQuery", () => {
   it("refreshes shared workspace data", () => {
-    for (const key of [["tasks", "w1"], ["task", "t1"], ["projects", "w1"], ["project", "p1"], ["members", "w1"], ["project-members", "p1"], ["project-access", "p1"], ["activities"], ["comments", "t1"], ["dependencies", "graph", "w1", null], ["workspace", "w1"], ["workspaces"], ["workspace-analytics", "w1"], ["project-analytics", "p1"], ["project-health", "p1", "w1"], ["insights", "bottlenecks", "w1", null]]) {
+    for (const key of [["tasks", "w1"], ["task", "t1"], ["projects", "w1"], ["project", "p1"], ["members", "w1"], ["project-members", "p1"], ["project-access", "p1"], ["activities"], ["comments", "t1"], ["dependencies", "graph", "w1", null], ["workspace", "w1"], ["workspaces"], ["workspace-analytics", "w1"], ["project-analytics", "p1"], ["project-health", "p1", "w1"], ["insights", "bottlenecks", "w1", null], ["sprints", "p1"]]) {
       expect(isLiveDataQuery(key)).toBe(true);
     }
   });

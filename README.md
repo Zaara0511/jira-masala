@@ -15,6 +15,7 @@ Jira Masala is a project planning app for small teams: workspaces, projects and 
 - **An AI assistant.** A chat panel that reads the workspace through tools (projects, stories, members, workload, health, bottlenecks, dependencies) and proposes stories or changes for you to confirm.
 - **Roles and private projects.** Workspace roles (owner, admin, member, viewer), optional roles per project, and private projects that only their members can see.
 - **Live updates.** Teammates' changes appear without a refresh. While the tab is visible, the page asks the server a small "has anything changed?" question about every 30 seconds (less often when you're idle). It never reloads in the middle of a drag, while you type or with a form open, and it respects private projects and roles.
+- **Sprints (optional).** Plan a sprint, add stories, start it (one active sprint per project), watch stories and points move to done, and choose where unfinished stories go when it ends. Project admins run sprints; members add and remove stories. Switched on by one setting; without it the app works exactly as before.
 - **5 themes.** Original, plus four illustrated themes: Sweet Shop, Garden Journal, Scrapbook Archive and Creative Studio.
 - **A public homepage with a demo.** Visitors can drag stories, create one with Quick fill, watch the best next story change and try every theme, with no account. Nothing is sent or saved.
 
@@ -104,6 +105,7 @@ Settings (names only; see `.env.example`):
 - App: `NEXT_PUBLIC_APP_URL`
 - Appwrite: `NEXT_PUBLIC_APPWRITE_ENDPOINT`, `NEXT_PUBLIC_APPWRITE_PROJECT`, `NEXT_APPWRITE_KEY`
 - Appwrite IDs: `NEXT_PUBLIC_APPWRITE_DATABASE_ID`, `NEXT_PUBLIC_APPWRITE_WORKSPACES_ID`, `NEXT_PUBLIC_APPWRITE_MEMBERS_ID`, `NEXT_PUBLIC_APPWRITE_PROJECTS_ID`, `NEXT_PUBLIC_APPWRITE_TASKS_ID`, `NEXT_PUBLIC_APPWRITE_ACTIVITIES_ID`, `NEXT_PUBLIC_APPWRITE_NOTIFICATIONS_ID`, `NEXT_PUBLIC_APPWRITE_COMMENTS_ID`, `NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID`, `NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID`, `NEXT_PUBLIC_APPWRITE_IMAGES_BUCKET_ID`
+- Optional features: `NEXT_PUBLIC_APPWRITE_SPRINTS_ID` (the `sprints` collection plus `tasks.sprintId`). Leave it unset and sprints stay hidden.
 - AI (optional, server only): `AI_PROVIDER`, `AI_CHAT_MODEL`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`
 - Auto-fill (optional): `AI_AUTOFILL_PROVIDERS`, `AI_AUTOFILL_GEMINI_MODEL`, `AI_AUTOFILL_GROQ_MODEL`, `AI_AUTOFILL_OPENAI_MODEL`, `AI_AUTOFILL_RATE_LIMIT`, `AI_AUTOFILL_TIMEOUT_MS`, `AI_AUTOFILL_ATTEMPT_TIMEOUT_MS`
 
@@ -117,13 +119,14 @@ npm run typecheck
 npm test               # unit and API tests (Vitest)
 npx playwright install chromium   # once, before the first E2E run
 npm run test:e2e       # production build, then Playwright (Chromium)
+E2E_FEATURES=none npm run test:e2e   # the same with optional features switched off
 ```
 
-Current counts: 362 unit tests and 260 API tests, plus 154 end-to-end tests. None of them need credentials or network access.
+Current counts: 375 unit tests and 280 API tests, plus 159 end-to-end tests (158 run with optional features on, 155 with them off). None of them need credentials or network access.
 
 Real-model checks for Auto-fill are kept separate and only run when you ask for them, with your own keys: `npx vitest run -c vitest.live.config.ts`.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint, the type check, unit and API tests, then the build and end-to-end tests, on pull requests and pushes to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, the type check, unit and API tests, then the build and end-to-end tests (with optional features on and off), on pull requests and pushes to `main`.
 
 ## Known limits
 

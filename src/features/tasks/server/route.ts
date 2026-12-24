@@ -38,7 +38,7 @@ import {
 } from "@/lib/server/authz";
 import { ProjectPermission } from "@/lib/rbac";
 import { dependencySummaries, updateDependencyProjects } from "@/features/dependencies/server/service";
-import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, TASKS_ID } from "@/config";
+import { DATABASE_ID, MEMBERS_ID, PROJECTS_ID, SPRINTS_ENABLED, TASKS_ID } from "@/config";
 
 import { Task, TaskPriority, TaskStatus } from "../types";
 import { createTaskSchema, updateTaskSchema } from "../schemas";
@@ -591,6 +591,11 @@ const app = new Hono()
         updatePayload.position = await positionForNewStory(databases, existingTask.workspaceId, status);
       }
       if (projectId !== undefined) updatePayload.projectId = projectId;
+      // A sprint belongs to one project: a story moved elsewhere leaves it.
+      // (Only when sprints are set up; otherwise the field may not exist.)
+      if (SPRINTS_ENABLED && projectId !== undefined && projectId !== existingTask.projectId && (existingTask as { sprintId?: string | null }).sprintId) {
+        updatePayload.sprintId = null;
+      }
       if (dueDate !== undefined) updatePayload.dueDate = dueDate;
       if (assigneeId !== undefined) updatePayload.assigneeId = assigneeId;
       if (description !== undefined) updatePayload.description = description;

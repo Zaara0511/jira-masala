@@ -44,7 +44,9 @@ export interface EmulatorFile {
   bytes: Uint8Array;
 }
 
-const DATETIME_ATTRIBUTES = new Set(["dueDate"]);
+import type { MissingSchema } from "./feature-schema";
+
+const DATETIME_ATTRIBUTES = new Set(["dueDate", "startDate", "endDate", "completedAt"]);
 const DEFAULT_LIMIT = 25;
 const MAX_QUERY_VALUES = 100;
 const CUSTOM_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/;
@@ -208,8 +210,17 @@ export class AppwriteEmulator {
   oauthRequests: Array<{ provider: string; success: string; failure: string }> = [];
   /** The account that "signs in at Google"; created on demand when unset. */
   oauthUserId: string | null = null;
+  /**
+   * Collections and attributes of optional features that "do not exist" in
+   * this database (see feature-schema.ts). Requests that touch them fail as
+   * Appwrite fails: 404 collection_not_found, 400 document_invalid_structure
+   * or 400 general_query_invalid. `defaultMissingSchema` survives reset().
+   */
+  missingSchema: MissingSchema | null = null;
+  defaultMissingSchema: MissingSchema | null = null;
 
   reset() {
+    this.missingSchema = this.defaultMissingSchema;
     this.oauthRequests = [];
     this.oauthUserId = null;
     this.oauthAllowedHosts = new Set(["localhost"]);
@@ -385,6 +396,32 @@ export class AppwriteEmulator {
     return { ...rest, status: true, labels: [], prefs: {}, emailVerification: false };
   }
 
+  private requireCollection(collectionId: string) {
+    if (this.missingSchema?.collections.includes(collectionId)) {
+      throw new EmulatorError(404, "collection_not_found", "Collection with the requested ID could not be found.");
+    }
+  }
+
+  private requireAttributes(collectionId: string, data: Record<string, unknown>) {
+    const missing = this.missingSchema?.attributes[collectionId] ?? [];
+    const unknown = Object.keys(data).find((k) => missing.includes(k));
+    if (unknown) {
+      throw new EmulatorError(400, "document_invalid_structure", `Invalid document structure: Unknown attribute: "${unknown}"`);
+    }
+  }
+
+  private requireQueryAttributes(collectionId: string, queries: ParsedQuery[]) {
+    const missing = this.missingSchema?.attributes[collectionId] ?? [];
+    if (!missing.length) return;
+    const visit = (q: ParsedQuery) => {
+      if (q.method === "or" || q.method === "and") return (q.values as ParsedQuery[]).forEach(visit);
+      if (q.attribute && missing.includes(q.attribute)) {
+        throw new EmulatorError(400, "general_query_invalid", `Invalid query: Attribute not found in schema: ${q.attribute}`);
+      }
+    };
+    queries.forEach(visit);
+  }
+
   private async route(method: string, path: string, url: URL, request: Request): Promise<unknown> {
     // Test-only control endpoints (used by the E2E suite).
     if (path.startsWith("/__emulator")) {
@@ -467,10 +504,12 @@ export class AppwriteEmulator {
     if ((m = path.match(/^\/databases\/([^/]+)\/collections\/([^/]+)\/documents$/))) {
       this.requireDataAccess(request);
       const collectionId = m[2];
+      this.requireCollection(collectionId);
       if (method === "GET") {
         const queries = parseQueries(url.searchParams.getAll("queries[]").length
           ? url.searchParams.getAll("queries[]")
           : Array.from(url.searchParams.entries()).filter(([k]) => k.startsWith("queries[")).map(([, v]) => v));
+        this.requireQueryAttributes(collectionId, queries);
         return this.list(collectionId, queries);
       }
       if (method === "POST") {
@@ -480,12 +519,14 @@ export class AppwriteEmulator {
           throw new EmulatorError(400, "general_argument_invalid", "Invalid `documentId` param: Parameter must contain at most 36 chars. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char");
         }
         const data = (b.data ?? {}) as Record<string, unknown>;
+        this.requireAttributes(collectionId, data);
         return this.insert(collectionId, { ...data, ...(requested !== "unique()" ? { $id: requested } : {}) });
       }
     }
     if ((m = path.match(/^\/databases\/([^/]+)\/collections\/([^/]+)\/documents\/([^/]+)$/))) {
       this.requireDataAccess(request);
       const [, , collectionId, documentId] = m;
+      this.requireCollection(collectionId);
       const doc = this.collection(collectionId).get(decodeURIComponent(documentId));
       if (!doc) {
         throw new EmulatorError(404, "document_not_found", "Document with the requested ID could not be found.");
@@ -493,6 +534,7 @@ export class AppwriteEmulator {
       if (method === "GET") return doc;
       if (method === "PATCH") {
         const b = await this.body(request);
+        this.requireAttributes(collectionId, (b.data ?? {}) as Record<string, unknown>);
         const data = this.normaliseData((b.data ?? {}) as Record<string, unknown>);
         for (const [k, v] of Object.entries(data)) {
           if (v === undefined) continue;
@@ -629,6 +671,11 @@ export class AppwriteEmulator {
     }
     if (method === "GET" && path === "/__emulator/oauth-requests") {
       return this.oauthRequests;
+    }
+    if (method === "POST" && path === "/__emulator/schema") {
+      const b = await this.body(request);
+      this.missingSchema = (b.missing ?? null) as MissingSchema | null;
+      return { ok: true };
     }
     if (method === "POST" && path === "/__emulator/reset") {
       this.reset();

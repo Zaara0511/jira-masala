@@ -9,3 +9,11 @@ export const NOTIFICATIONS_ID = process.env.NEXT_PUBLIC_APPWRITE_NOTIFICATIONS_I
 export const COMMENTS_ID = process.env.NEXT_PUBLIC_APPWRITE_COMMENTS_ID!;
 export const DEPENDENCIES_ID = process.env.NEXT_PUBLIC_APPWRITE_DEPENDENCIES_ID!;
 export const PROJECT_MEMBERS_ID = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_MEMBERS_ID!;
+
+/**
+ * Optional features. Each is switched on by its collection ID setting; when
+ * the setting is missing the feature is hidden completely and its fields are
+ * never sent (the database may not have them). See the go-live runbook.
+ */
+export const SPRINTS_ID = process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID || "";
+export const SPRINTS_ENABLED = SPRINTS_ID !== "";

@@ -14,6 +14,8 @@ import { BottleneckPanel } from "@/features/insights/components/bottleneck-panel
 import { useGetBottlenecks } from "@/features/insights/api/use-get-bottlenecks";
 import { DependencyMap } from "@/features/dependencies/components/dependency-map";
 import { useGetDependencyGraph } from "@/features/dependencies/api/use-dependencies";
+import { SprintsPanel } from "@/features/sprints/components/sprints-panel";
+import { SPRINTS_ENABLED } from "@/config";
 
 import { Button } from "@/components/ui/button";
 import { PageError } from "@/components/page-error";
@@ -23,8 +25,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { countBlockedInProject } from "@/lib/dependency-counts";
 
-const TABS = ["stories", "health", "dependencies"] as const;
-type Tab = (typeof TABS)[number];
+// The Sprints tab exists only when sprints are switched on (their setting is present).
+const TABS = ["stories", "health", "dependencies", ...(SPRINTS_ENABLED ? (["sprints"] as const) : [])] as const;
+type Tab = "stories" | "health" | "dependencies" | "sprints";
 
 /**
  * Project workspace. Before Phase 1 this was one ~4,200 px page: health
@@ -58,10 +61,12 @@ export const ProjectIdClient = () => {
       <ProjectSummary workspaceId={project.workspaceId} projectId={project.$id} onOpen={setTab} />
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList>
+        {/* Wraps on narrow phones instead of widening the page. */}
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="stories">Stories</TabsTrigger>
           <TabsTrigger value="health">Health &amp; risks</TabsTrigger>
           <TabsTrigger value="dependencies">Dependencies</TabsTrigger>
+          {SPRINTS_ENABLED && <TabsTrigger value="sprints">Sprints</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="stories" className="mt-4">
@@ -78,6 +83,12 @@ export const ProjectIdClient = () => {
         <TabsContent value="dependencies" className="mt-4">
           <DependencyMap workspaceId={project.workspaceId} projectId={project.$id} />
         </TabsContent>
+
+        {SPRINTS_ENABLED && (
+          <TabsContent value="sprints" className="mt-4">
+            <SprintsPanel workspaceId={project.workspaceId} projectId={project.$id} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

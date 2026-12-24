@@ -8,6 +8,7 @@ export enum EventCategory {
   MEMBERS = "members",
   SETTINGS = "settings",
   INVITES = "invites",
+  SPRINTS = "sprints",
   SYSTEM = "system"
 }
 

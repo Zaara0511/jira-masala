@@ -39,10 +39,18 @@ jobs:
         run: npm test
 
   e2e:
-    name: Build and end-to-end tests
+    name: Build and end-to-end tests (optional features ${{ matrix.features }})
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Optional features (sprints) are tested switched on and switched off:
+    # with "none" their settings are missing and the emulator lacks their schema.
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [all, none]
+    env:
+      E2E_FEATURES: ${{ matrix.features }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +70,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.features }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore

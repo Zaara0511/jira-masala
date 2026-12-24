@@ -1,5 +1,6 @@
 import { beforeEach } from "vitest";
 
+import { missingSchemaFor } from "../emulator/feature-schema";
 import { emulator } from "./emulator-instance";
 
 export { emulator };
@@ -11,7 +12,15 @@ export { emulator };
 export function useEmulator() {
   beforeEach(() => {
     emulator.reset();
+    // A feature whose setting is missing has no schema either: any request
+    // that touches its collections or attributes fails, as in Appwrite.
+    emulator.missingSchema = missingSchemaFor(enabledFeatures());
   });
+}
+
+/** Optional features switched on by their settings in this test file. */
+export function enabledFeatures(): string[] {
+  return [...(process.env.NEXT_PUBLIC_APPWRITE_SPRINTS_ID ? ["sprints"] : [])];
 }
 
 // Imported lazily so env vars from setup-env.ts are applied first.

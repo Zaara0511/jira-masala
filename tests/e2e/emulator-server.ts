@@ -5,9 +5,13 @@
 import http from "node:http";
 
 import { AppwriteEmulator } from "../emulator/appwrite-emulator";
+import { missingSchemaFor, parseFeatures } from "../emulator/feature-schema";
 
 const port = Number(process.env.EMULATOR_PORT ?? 4010);
 const emulator = new AppwriteEmulator();
+// Optional features that are off have no collections or attributes (EMULATOR_FEATURES=all|none|a,b).
+emulator.defaultMissingSchema = missingSchemaFor(parseFeatures(process.env.EMULATOR_FEATURES));
+emulator.reset();
 
 const server = http.createServer(async (req, res) => {
   try {
