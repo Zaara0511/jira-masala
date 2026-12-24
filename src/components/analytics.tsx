@@ -19,7 +19,7 @@ export const Analytics = ({ data }: ProjectAnalyticsResponseType) => {
   return (
     <div data-stat-strip className="grid w-full shrink-0 grid-cols-2 rounded-lg border sm:grid-cols-3 xl:grid-cols-5">
       {cards.map((card, i) => (
-        <div key={card.title} className="flex min-w-0 items-center">
+        <div key={card.title} className="flex min-w-0 items-stretch">
           <AnalyticsCard
             title={card.title}
             value={card.value}

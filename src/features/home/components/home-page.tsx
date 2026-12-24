@@ -353,7 +353,7 @@ function Footer() {
   return (
     <footer className="border-t">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-muted-foreground sm:px-6">
-        <span>Jira Masala</span>
+        <span>Jira Masala · Not affiliated with Atlassian.</span>
         <nav aria-label="Legal" className="flex gap-4">
           <PreviewSafeLink href="/privacy" className="hover:underline">Privacy</PreviewSafeLink>
           <PreviewSafeLink href="/terms" className="hover:underline">Terms</PreviewSafeLink>

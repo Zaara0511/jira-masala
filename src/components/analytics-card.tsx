@@ -42,22 +42,25 @@ export const AnalyticsCard = ({
   const Icon = variant === "up" ? FaCaretUp : FaCaretDown;
   const trendLabel = `${increaseValue > 0 ? "+" : ""}${increaseValue} created this month vs. last month`;
 
+  // The label has a line of its own and may wrap, so it is never cut off on
+  // narrow phones (two cards per row at 320 px); below 380 px it keeps room
+  // for two lines so the numbers in a row line up. The trend sits by the number.
   return (
     <Card className="shadow-none border-none w-full min-w-0" role="group" aria-label={title}>
-      <CardHeader className="p-4 sm:p-6">
-        <div className="flex min-w-0 items-center gap-x-2.5">
-          <CardDescription className="flex min-w-0 items-center gap-x-2 font-medium overflow-hidden">
-            <span className="truncate text-base" title={title}>{title}</span>
-          </CardDescription>
+      <CardHeader className="gap-1 p-3 sm:p-6">
+        <CardDescription className="font-medium">
+          <span className="block text-sm leading-snug [overflow-wrap:break-word] max-[379px]:min-h-[2.75em] sm:text-base">{title}</span>
+        </CardDescription>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <CardTitle className="text-3xl font-semibold tabular-nums" data-value>{value}</CardTitle>
           <div className="flex shrink-0 items-center gap-x-1" title={trendLabel}>
             {!neutral && <Icon className={cn(color, "size-4")} aria-hidden />}
-            <span className={cn(color, "truncate text-base font-medium")}>
+            <span className={cn(color, "text-sm font-medium sm:text-base")}>
               <span className="sr-only">{trendLabel}: </span>
               {increaseValue}
             </span>
           </div>
         </div>
-        <CardTitle className="text-3xl font-semibold tabular-nums" data-value>{value}</CardTitle>
       </CardHeader>
     </Card>
   );
