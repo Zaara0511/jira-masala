@@ -34,6 +34,11 @@ async function keyboardMove(page: Page, storyId: string, right: number) {
 }
 
 test.describe("Public homepage", () => {
+  test("the footer says the site is not affiliated with Atlassian", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("contentinfo")).toContainText("Not affiliated with Atlassian.");
+  });
+
   test("signed-out visitors see the homepage at /, with title, description and social preview", async ({ page }) => {
     const res = await page.goto("/");
     expect(res?.status()).toBe(200);

@@ -123,7 +123,7 @@ npm run test:e2e       # production build, then Playwright (Chromium)
 E2E_FEATURES=none npm run test:e2e   # the same with optional features switched off
 ```
 
-Current counts: 382 unit tests and 296 API tests, plus 163 end-to-end tests (162 run with optional features on, 155 with them off). None of them need credentials or network access.
+Current counts: 383 unit tests and 296 API tests, plus 165 end-to-end tests (164 run with optional features on, 157 with them off). None of them need credentials or network access.
 
 Real-model checks for Auto-fill are kept separate and only run when you ask for them, with your own keys: `npx vitest run -c vitest.live.config.ts`.
 
@@ -141,3 +141,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs lint, the type check, unit and 
 
 - A live site
 - A setup script for a new Appwrite project
+
+---
+
+Not affiliated with Atlassian.
