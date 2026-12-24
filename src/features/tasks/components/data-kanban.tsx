@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { celebrateStoryDone } from "@/components/themes/celebrate";
+import { holdInteraction } from "@/lib/interaction-lock";
 import {
   DragDropContext,
   Droppable,
@@ -68,12 +69,21 @@ export const DataKanban = ({
   // at least the height it had, so the page never shrinks under the user.
   const boardRef = useRef<HTMLDivElement>(null);
   const [lockedHeight, setLockedHeight] = useState<number | undefined>();
+  // Live updates never refresh the board while a card is being dragged.
+  const releaseDragRef = useRef<(() => void) | null>(null);
+  const releaseDrag = useCallback(() => {
+    releaseDragRef.current?.();
+    releaseDragRef.current = null;
+  }, []);
+  useEffect(() => releaseDrag, [releaseDrag]);
   // Measured in onBeforeCapture, i.e. before the card is lifted out of its
   // column (afterwards the column is already shorter by the card's margin).
   const onBeforeCapture = useCallback(() => {
+    releaseDrag();
+    releaseDragRef.current = holdInteraction();
     const height = boardRef.current?.offsetHeight;
     if (height) setLockedHeight((prev) => Math.max(prev ?? 0, height));
-  }, []);
+  }, [releaseDrag]);
   // A different set of stories (filters, another project) releases the lock.
   const storyCount = data.length;
   useEffect(() => {
@@ -86,6 +96,7 @@ export const DataKanban = ({
   // QA-4: only the moved card is sent, with its visible neighbours; the
   // server places it against the whole column, hidden cards included.
   const onDragEnd = useCallback((result: DropResult) => {
+    releaseDrag();
     const { source, destination, draggableId } = result;
     if (!destination) return;
     if (source.droppableId === destination.droppableId && source.index === destination.index) return;
@@ -109,7 +120,7 @@ export const DataKanban = ({
     );
     // Purely visual: a themed moment when a story lands in Done.
     if (destStatus === TaskStatus.DONE && sourceStatus !== TaskStatus.DONE) celebrateStoryDone();
-  }, [onMove]);
+  }, [onMove, releaseDrag]);
 
   return (
     <DragDropContext onBeforeCapture={onBeforeCapture} onDragEnd={onDragEnd}>

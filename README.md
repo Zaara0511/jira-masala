@@ -14,6 +14,7 @@ Jira Masala is a project planning app for small teams: workspaces, projects and 
 - **Dependencies.** A story can be blocked by others. The app refuses links that would create a cycle and shows what is waiting on what.
 - **An AI assistant.** A chat panel that reads the workspace through tools (projects, stories, members, workload, health, bottlenecks, dependencies) and proposes stories or changes for you to confirm.
 - **Roles and private projects.** Workspace roles (owner, admin, member, viewer), optional roles per project, and private projects that only their members can see.
+- **Live updates.** Teammates' changes appear without a refresh. While the tab is visible, the page asks the server a small "has anything changed?" question about every 30 seconds (less often when you're idle). It never reloads in the middle of a drag, while you type or with a form open, and it respects private projects and roles.
 - **5 themes.** Original, plus four illustrated themes: Sweet Shop, Garden Journal, Scrapbook Archive and Creative Studio.
 - **A public homepage with a demo.** Visitors can drag stories, create one with Quick fill, watch the best next story change and try every theme, with no account. Nothing is sent or saved.
 
@@ -118,7 +119,7 @@ npx playwright install chromium   # once, before the first E2E run
 npm run test:e2e       # production build, then Playwright (Chromium)
 ```
 
-Current counts: 342 unit tests and 248 API tests, plus 149 end-to-end tests. None of them need credentials or network access.
+Current counts: 362 unit tests and 260 API tests, plus 154 end-to-end tests. None of them need credentials or network access.
 
 Real-model checks for Auto-fill are kept separate and only run when you ask for them, with your own keys: `npx vitest run -c vitest.live.config.ts`.
 

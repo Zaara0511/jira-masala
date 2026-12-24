@@ -12,6 +12,7 @@ import comments from "@/features/comments/server/route";
 import search from "@/features/search/server/route";
 import insights from "@/features/insights/server/route";
 import dependencies from "@/features/dependencies/server/route";
+import live from "@/features/live-updates/server/route";
 
 import { handleApiError } from "@/lib/server/errors";
 
@@ -35,7 +36,8 @@ const routes = app
   .route("/comments", comments)
   .route("/search", search)
   .route("/insights", insights)
-  .route("/dependencies", dependencies);
+  .route("/dependencies", dependencies)
+  .route("/live", live);
 
 export default app;
 

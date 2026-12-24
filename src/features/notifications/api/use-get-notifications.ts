@@ -18,7 +18,8 @@ export const useGetNotifications = ({ workspaceId }: UseGetNotificationsProps) =
       const { data } = await response.json();
       return data;
     },
-    refetchInterval: 30000, // Poll every 30 seconds
+    // No polling of its own: live updates refresh this list when the
+    // small "has anything changed?" check sees a new notification.
   });
 
   return query;
