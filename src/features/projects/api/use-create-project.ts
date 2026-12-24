@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
 type ResponseType = InferResponseType<typeof client.api.projects["$post"], 200>;
 type RequestType = InferRequestType<typeof client.api.projects["$post"]>;
@@ -19,7 +20,7 @@ export const useCreateProject = () => {
       const response = await client.api.projects["$post"]({ form });
 
       if (!response.ok) {
-        throw new Error("Failed to create project");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to create project"));
       }
 
       return await response.json();
@@ -28,8 +29,8 @@ export const useCreateProject = () => {
       toast.success("Project created");
       queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
-    onError: () => {
-      toast.error("Failed to create project");
+    onError: (error) => {
+      toast.error(error.message || "Failed to create project");
     }
   });
 

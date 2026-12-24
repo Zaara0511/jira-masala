@@ -77,7 +77,7 @@ export const EditDesignationModal = ({
   };
 
   return (
-    <ResponsiveModal open={open} onOpenChange={onOpenChange}>
+    <ResponsiveModal open={open} onOpenChange={onOpenChange} title="Change designation">
       <Card className="w-full h-full border-none shadow-none">
         <CardHeader className="p-7">
           <CardTitle className="text-xl font-bold">

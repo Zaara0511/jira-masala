@@ -22,6 +22,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { ThemeArt } from "@/components/themes/theme-art";
+import { formatActivityText, statusLabel } from "@/lib/activity-text";
+
+/** Stored category "tasks" is shown as "stories" (QA-14); the stored value is unchanged. */
+const categoryLabel = (category: string) => (category === "tasks" ? "stories" : category);
+
+/** Metadata JSON with readable statuses ("In Progress", not IN_PROGRESS), including old entries (QA-15). */
+function readableMetadata(metadata: string) {
+  try {
+    const parsed = JSON.parse(metadata);
+    return JSON.stringify(parsed, (_key, value) => (typeof value === "string" ? statusLabel(value) : value), 2);
+  } catch {
+    return metadata;
+  }
+}
 
 const PAGE_SIZE = 20;
 
@@ -65,7 +80,7 @@ export const ActivityList = () => {
     return (
       activity.userName?.toLowerCase().includes(lowerSearch) ||
       activity.entityName?.toLowerCase().includes(lowerSearch) ||
-      activity.description?.toLowerCase().includes(lowerSearch) ||
+      formatActivityText(activity.description).toLowerCase().includes(lowerSearch) ||
       activity.action?.toLowerCase().includes(lowerSearch) ||
       activity.eventCategory?.toLowerCase().includes(lowerSearch)
     );
@@ -110,7 +125,7 @@ export const ActivityList = () => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Categories</SelectItem>
-              <SelectItem value="tasks">Tasks</SelectItem>
+              <SelectItem value="tasks">Stories</SelectItem>
               <SelectItem value="projects">Projects</SelectItem>
               <SelectItem value="members">Members</SelectItem>
               <SelectItem value="workspaces">Workspaces</SelectItem>
@@ -184,8 +199,9 @@ export const ActivityList = () => {
                   <TableRow>
                     <TableCell colSpan={6} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center space-y-2">
+                        <ThemeArt slot="empty" />
                         <ActivityIcon className="size-8 text-neutral-300" />
-                        <p className="text-sm font-medium text-neutral-900">No activity has been recorded yet.</p>
+                        <p className="text-sm font-medium text-foreground">No activity has been recorded yet.</p>
                         <p className="text-sm text-neutral-500">Actions performed in this workspace will appear here.</p>
                       </div>
                     </TableCell>
@@ -205,18 +221,18 @@ export const ActivityList = () => {
                       <TableCell>
                         <div className="flex items-center gap-x-2 capitalize text-sm text-muted-foreground">
                           {CATEGORY_ICONS[activity.eventCategory] || <ActivityIcon className="size-4 text-slate-500" />}
-                          {activity.eventCategory}
+                          {categoryLabel(activity.eventCategory)}
                         </div>
                       </TableCell>
                       <TableCell className="text-sm">
-                        {activity.description || formatAction(activity.action)}
+                        {formatActivityText(activity.description) || formatAction(activity.action)}
                       </TableCell>
                       <TableCell className="text-sm font-medium">
                         {activity.entityName || "-"}
                       </TableCell>
                       <TableCell>
-                        <Button variant="ghost" size="icon" onClick={() => setSelectedActivity(activity)}>
-                          <MoreVertical className="size-4" />
+                        <Button variant="ghost" size="icon" onClick={() => setSelectedActivity(activity)} aria-label="Show activity details">
+                          <MoreVertical className="size-4" aria-hidden />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -262,12 +278,12 @@ export const ActivityList = () => {
             <div className="mt-6 flex flex-col space-y-4">
               <div className="grid grid-cols-2 gap-y-4 text-sm">
                 <div className="text-muted-foreground font-medium">Event</div>
-                <div className="font-medium">{selectedActivity.description || formatAction(selectedActivity.action)}</div>
+                <div className="font-medium">{formatActivityText(selectedActivity.description) || formatAction(selectedActivity.action)}</div>
 
                 <div className="text-muted-foreground font-medium">Category</div>
                 <div className="capitalize flex items-center gap-x-2">
                   {CATEGORY_ICONS[selectedActivity.eventCategory] || <ActivityIcon className="size-4" />}
-                  {selectedActivity.eventCategory}
+                  {categoryLabel(selectedActivity.eventCategory)}
                 </div>
 
                 <div className="text-muted-foreground font-medium">Performed by</div>
@@ -283,18 +299,18 @@ export const ActivityList = () => {
                 <div>{selectedActivity.entityName || "-"}</div>
 
                 <div className="text-muted-foreground font-medium">Entity Type</div>
-                <div className="capitalize">{selectedActivity.entityType}</div>
+                <div className="capitalize">{selectedActivity.entityType === "task" ? "story" : selectedActivity.entityType}</div>
 
                 <div className="text-muted-foreground font-medium">Entity ID</div>
-                <div className="text-xs font-mono bg-neutral-100 p-1 rounded break-all">{selectedActivity.entityId}</div>
+                <div className="text-xs font-mono bg-muted p-1 rounded break-all">{selectedActivity.entityId}</div>
 
                 {selectedActivity.metadata && (
                   <>
                     <div className="col-span-2 mt-4">
                       <DottedSeparator className="mb-4" />
                       <div className="text-muted-foreground font-medium mb-2">Additional Metadata</div>
-                      <pre className="text-xs bg-neutral-100 p-2 rounded overflow-x-auto">
-                        {selectedActivity.metadata}
+                      <pre className="text-xs bg-muted p-2 rounded overflow-x-auto">
+                        {readableMetadata(selectedActivity.metadata)}
                       </pre>
                     </div>
                   </>

@@ -1,6 +1,7 @@
 import { Databases, ID } from "node-appwrite";
 import { ACTIVITIES_ID, DATABASE_ID } from "@/config";
 import { EventCategory, EventAction } from "../types";
+import { safeErrorSummary } from "@/lib/server/errors";
 
 interface CreateActivityProps {
   databases: Databases;
@@ -57,6 +58,6 @@ export async function createActivity({
       payload
     );
   } catch (error) {
-    console.error("Failed to create activity log", error);
+    console.error("Failed to create activity log", safeErrorSummary(error));
   }
 }

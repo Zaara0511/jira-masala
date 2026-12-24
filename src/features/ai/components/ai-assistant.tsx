@@ -4,12 +4,15 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useState, useRef, useEffect } from "react";
-import { X, Send, Sparkles, Bot, CornerDownLeft, Loader2 } from "lucide-react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { setAIAssistantOpen, useAIAssistantOpen } from "../hooks/use-ai-assistant-open";
+import { X, Send, Sparkles, Bot, CornerDownLeft, Loader2, Square, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
+import { useCurrentMember } from "@/features/members/api/use-current-member";
+import { WorkspacePermission } from "@/lib/rbac";
 import { useProjectId } from "@/features/projects/hooks/use-project-id";
 import { useTaskId } from "@/features/tasks/hooks/use-task-id";
 import { useGetWorkspace } from "@/features/workspaces/api/use-get-workspace";
@@ -23,6 +26,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 
 import { cn } from "@/lib/utils";
+import { browserTimeZone } from "@/lib/dates";
+import { TaskUpdatePreview, type TaskUpdateProposal } from "./task-update-preview";
 import { TaskGenerationPreview, type TaskProposal } from "./task-generation-preview";
 import { StoryPlanPreview, type StoryPlanProposal } from "./story-plan-preview";
 
@@ -93,34 +98,99 @@ const AIMessageContent = ({ content }: { content: string }) => {
 
 const SUGGESTIONS = [
   "What projects are in this workspace?",
-  "What tasks are assigned to me?",
+  "What stories are assigned to me?",
   "How healthy is this project?",
   "What should we work on today?",
-  "Show overdue tasks.",
+  "Show overdue stories.",
   "Summarize this project.",
   "Build a login system and distribute the work.",
 ];
 
+/** Friendly labels for the "working" indicator of each tool (BUG-14). */
+const TOOL_LABELS: Record<string, string> = {
+  getMyTasks: "Looking up your stories",
+  getTasks: "Looking up stories",
+  getProjects: "Looking up projects",
+  getMembers: "Looking up members",
+  getMembersWithWorkload: "Checking team workload",
+  getProjectHealth: "Analysing project health",
+  getBottlenecks: "Looking for bottlenecks",
+  getHandoverBrief: "Preparing a handover brief",
+  explainChangeImpact: "Working out the impact",
+  getDependencies: "Checking dependencies",
+};
+
+/** After this long without a finished reply, offer to stop (BUG-14). */
+const SLOW_RESPONSE_MS = 20_000;
+
+type AnyPart = { type: string; state?: string; text?: string; toolCallId?: string; input?: unknown; errorText?: string };
+
+const isProposalPart = (part: AnyPart) =>
+  part.type === "tool-proposeStory" || part.type === "tool-proposeStoryPlan" || part.type === "tool-proposeTaskUpdate";
+
+const isPending = (part: AnyPart) =>
+  part.state === "input-streaming" || part.state === "input-available";
+
+/** The assistant is available to roles with workspace.ai.use (not viewers). */
+/**
+ * The launcher, in the page header next to search. It used to float in the
+ * bottom-right corner, where it covered row menus, badges and buttons.
+ */
+export const AIAssistantButton = () => {
+  const workspaceId = useWorkspaceId();
+  const { can, isLoading } = useCurrentMember({ workspaceId });
+  const isOpen = useAIAssistantOpen();
+  if (!workspaceId || isLoading || !can(WorkspacePermission.USE_AI)) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setAIAssistantOpen(!isOpen)}
+      aria-label="Open AI assistant"
+      aria-expanded={isOpen}
+      data-ai-launcher
+    >
+      <Sparkles className="h-5 w-5" aria-hidden />
+    </Button>
+  );
+};
+
 export const AIAssistant = () => {
+  const workspaceId = useWorkspaceId();
+  const { can, isLoading } = useCurrentMember({ workspaceId });
+  if (isLoading || !can(WorkspacePermission.USE_AI)) return null;
+  return <AIAssistantPanel />;
+};
+
+const AIAssistantPanel = () => {
   const workspaceId = useWorkspaceId();
   const projectId = useProjectId();
   const taskId = useTaskId();
 
-  const [isOpen, setIsOpen] = useState(false);
+  const isOpen = useAIAssistantOpen();
+  const setIsOpen = setAIAssistantOpen;
   const [input, setInput] = useState("");
+  const [isSlow, setIsSlow] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const { messages, sendMessage, status, error } = useChat({
-    transport: new DefaultChatTransport({
-      api: "/api/ai/chat",
-      body: {
-        workspaceId,
-        projectId,
-        taskId,
-      },
-    }),
-  });
+  // The transport reads the *current* page context on every request.
+  const contextRef = useRef({ workspaceId, projectId, taskId });
+  contextRef.current = { workspaceId, projectId, taskId };
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/ai/chat",
+        headers: () => ({ "x-timezone": browserTimeZone() }),
+        body: () => ({ ...contextRef.current, timeZone: browserTimeZone() }),
+      }),
+    [],
+  );
+
+  // One conversation per workspace: switching workspaces never carries the
+  // previous workspace's messages into the new one.
+  const { messages, sendMessage, status, error, stop, regenerate, clearError } = useChat({ id: `assistant-${workspaceId}`, transport });
 
   const isLoading = status === "submitted" || status === "streaming";
 
@@ -131,10 +201,25 @@ export const AIAssistant = () => {
     }
   }, [messages, isLoading]);
 
+  // "Still working…" notice for slow replies.
+  useEffect(() => {
+    if (!isLoading) {
+      setIsSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setIsSlow(true), SLOW_RESPONSE_MS);
+    return () => clearTimeout(timer);
+  }, [isLoading, messages.length]);
+
+  const send = (text: string) => {
+    if (!text.trim() || isLoading) return;
+    if (error) clearError();
+    sendMessage({ text: text.trim() });
+  };
+
   const handleSubmit = (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    if (!input.trim() || isLoading) return;
-    sendMessage({ text: input.trim() });
+    send(input);
     setInput("");
   };
 
@@ -145,43 +230,88 @@ export const AIAssistant = () => {
     }
   };
 
-  const handleSuggestionClick = (suggestion: string) => {
-    if (isLoading) return;
-    sendMessage({ text: suggestion });
-  };
+  // Show the typing dots only while nothing else signals progress, so there
+  // is never an empty bubble next to a second indicator (BUG-14).
+  const lastMessage = messages[messages.length - 1];
+  const lastParts = (lastMessage?.role === "assistant" ? lastMessage.parts : []) as AnyPart[];
+  const hasVisibleProgress = lastParts.some(
+    (p) => (p.type === "text" && p.text?.trim()) || (p.type.startsWith("tool-") && isPending(p)),
+  );
+  const showTyping = isLoading && !hasVisibleProgress;
 
   if (!workspaceId) {
     return null;
   }
 
+  const errorView = (() => {
+    if (!error) return null;
+    const message = error.message ?? "";
+    const is429 = message.includes("429") || message.toLowerCase().includes("quota") || message.includes("RESOURCE_EXHAUSTED") || message.toLowerCase().includes("rate limit");
+    const is503 = message.includes("503") || message.toLowerCase().includes("overloaded") || message.toLowerCase().includes("service unavailable");
+    const isTimeout = message.includes("AI_TIMEOUT");
+
+    let retryDelayMessage = "Please try again after the quota resets.";
+    const retryMatch = message.match(/RETRY_(\d+)/);
+    if (retryMatch) {
+      const seconds = parseInt(retryMatch[1], 10);
+      if (seconds > 3600) {
+        const hours = Math.ceil(seconds / 3600);
+        retryDelayMessage = `Please try again in about ${hours} hour${hours === 1 ? "" : "s"}.`;
+      } else {
+        const minutes = Math.ceil(seconds / 60);
+        retryDelayMessage = `Please try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`;
+      }
+    }
+
+    return (
+      <div role="alert" className="flex flex-col items-center justify-center p-4 bg-destructive/10 text-destructive rounded-lg border border-destructive/20 text-sm mt-2 text-center">
+        <p className="font-medium mb-1">
+          {is429 ? "The AI assistant has temporarily reached its request limit." :
+            is503 ? "The AI service is temporarily busy." :
+              isTimeout ? "The assistant took too long to respond." :
+                "Something went wrong."}
+        </p>
+        <p className="text-xs opacity-80 mb-3">
+          {is429 ? retryDelayMessage :
+            is503 || isTimeout ? "Please try again in a moment." :
+              "Failed to generate a response."}
+        </p>
+        {!is429 && (
+          <Button variant="outline" size="sm" onClick={() => regenerate()}>
+            <RotateCcw className="h-3 w-3 mr-1.5" /> Try again
+          </Button>
+        )}
+      </div>
+    );
+  })();
+
   return (
     <>
-      <Button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-xl z-50 bg-blue-600 hover:bg-blue-700 p-0 transition-transform hover:scale-105"
-      >
-        <Sparkles className="h-6 w-6 text-white" />
-      </Button>
-
       {isOpen && (
-        <Card className="fixed bottom-24 right-6 w-[400px] h-[650px] max-h-[calc(100vh-8rem)] max-w-[calc(100vw-3rem)] shadow-2xl flex flex-col z-50 overflow-hidden border-gray-200 dark:border-gray-800 bg-background sm:right-6 right-1/2 sm:translate-x-0 translate-x-1/2">
+        <Card
+          role="dialog"
+          aria-label="AI assistant"
+          className="fixed bottom-6 right-6 w-[400px] h-[650px] max-h-[calc(100vh-8rem)] max-w-[calc(100vw-3rem)] shadow-2xl flex flex-col z-50 overflow-hidden border-gray-200 dark:border-gray-800 bg-background sm:right-6 right-1/2 sm:translate-x-0 translate-x-1/2"
+        >
           <CardHeader className="flex flex-row items-center justify-between p-4 border-b bg-muted/30 pb-4 shrink-0">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 min-w-0">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
                 <div className="bg-blue-100 dark:bg-blue-900/50 p-1.5 rounded-md">
                   <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 </div>
                 Jira Assistant
               </CardTitle>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground flex items-center gap-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground flex items-center gap-1.5 shrink-0">
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
                   </span>
                   AI Assistant
                 </span>
-                {taskId ? <TaskBadge id={taskId} /> : projectId ? <ProjectBadge id={projectId} /> : workspaceId ? <WorkspaceBadge id={workspaceId} /> : null}
+                <div className="min-w-0 truncate">
+                  {taskId ? <TaskBadge id={taskId} /> : projectId ? <ProjectBadge id={projectId} /> : workspaceId ? <WorkspaceBadge id={workspaceId} /> : null}
+                </div>
               </div>
             </div>
 
@@ -189,7 +319,7 @@ export const AIAssistant = () => {
               variant="ghost"
               size="icon"
               onClick={() => setIsOpen(false)}
-              className="text-muted-foreground hover:text-foreground h-8 w-8 -mr-2"
+              className="text-muted-foreground hover:text-foreground h-8 w-8 -mr-2 shrink-0"
             >
               <X className="h-4 w-4" />
               <span className="sr-only">Close Assistant</span>
@@ -198,7 +328,8 @@ export const AIAssistant = () => {
 
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto p-4 scroll-smooth"
+            className="flex-1 overflow-y-auto overflow-x-hidden p-4 scroll-smooth"
+            aria-live="polite"
           >
             <div className="flex flex-col gap-5 pb-2">
               {messages.length === 0 && (
@@ -217,7 +348,7 @@ export const AIAssistant = () => {
                     {SUGGESTIONS.map((suggestion) => (
                       <button
                         key={suggestion}
-                        onClick={() => handleSuggestionClick(suggestion)}
+                        onClick={() => send(suggestion)}
                         className="text-sm border rounded-lg p-3 text-left hover:bg-muted transition-colors text-muted-foreground hover:text-foreground flex items-center justify-between group"
                       >
                         {suggestion}
@@ -228,96 +359,95 @@ export const AIAssistant = () => {
                 </div>
               )}
 
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={cn(
-                    "flex flex-col gap-2 text-sm",
-                    message.role === "user" ? "items-end" : "items-start"
-                  )}
-                >
+              {messages.map((message) => {
+                const parts = message.parts as AnyPart[];
+                const textParts = parts.filter((p) => p.type === "text" && p.text?.trim());
+                const proposalParts = parts.filter((p) => isProposalPart(p) && (p.state === "input-available" || p.state === "output-available"));
+                const workingParts = parts.filter((p) => p.type.startsWith("tool-") && !isProposalPart(p) && isPending(p));
+                const failedParts = parts.filter((p) => p.type.startsWith("tool-") && p.state === "output-error");
+
+                return (
                   <div
+                    key={message.id}
                     className={cn(
-                      "flex items-start gap-3 max-w-[85%]",
-                      message.role === "user" ? "flex-row-reverse" : "flex-row"
+                      "flex flex-col gap-2 text-sm min-w-0",
+                      message.role === "user" ? "items-end" : "items-start"
                     )}
                   >
-                    {message.role === "assistant" && (
-                      <div className="bg-blue-100 dark:bg-blue-900/50 p-1.5 rounded-md mt-0.5 shrink-0">
-                        <Bot className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    {textParts.length > 0 && (
+                      <div
+                        className={cn(
+                          "flex items-start gap-3 max-w-[85%] min-w-0",
+                          message.role === "user" ? "flex-row-reverse" : "flex-row"
+                        )}
+                      >
+                        {message.role === "assistant" && (
+                          <div className="bg-blue-100 dark:bg-blue-900/50 p-1.5 rounded-md mt-0.5 shrink-0">
+                            <Bot className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                          </div>
+                        )}
+                        <div
+                          className={cn(
+                            "rounded-xl px-4 py-3 min-w-0",
+                            message.role === "user"
+                              ? "bg-blue-600 text-white rounded-tr-sm"
+                              : "bg-muted rounded-tl-sm border shadow-sm"
+                          )}
+                        >
+                          {textParts.map((part, index) =>
+                            message.role === "user" ? (
+                              <div key={index} className="whitespace-pre-wrap break-words">{part.text}</div>
+                            ) : (
+                              <AIMessageContent key={index} content={part.text ?? ""} />
+                            )
+                          )}
+                        </div>
                       </div>
                     )}
 
-                    <div
-                      className={cn(
-                        "rounded-xl px-4 py-3",
-                        message.role === "user"
-                          ? "bg-blue-600 text-white rounded-tr-sm"
-                          : "bg-muted rounded-tl-sm border shadow-sm"
-                      )}
-                    >
-                      {message.parts.map((part, index) => {
-                        if ((part as any).type === "text") {
-                          return message.role === "user" ? (
-                            <div key={index} className="whitespace-pre-wrap">{(part as any).text}</div>
-                          ) : (
-                            <AIMessageContent key={index} content={(part as any).text} />
-                          );
-                        }
+                    {workingParts.map((part) => (
+                      <div key={part.toolCallId} className="flex items-center gap-2 text-xs text-muted-foreground bg-background/50 p-2 rounded border">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        {TOOL_LABELS[part.type.replace(/^tool-/, "")] ?? "Working"}…
+                      </div>
+                    ))}
 
-                        if ((part as any).type === "tool-proposeStory") {
-                          if ((part as any).state === "input-available") {
-                            return (
-                              <div key={index} className="mt-3 w-full sm:w-[320px]">
-                                <TaskGenerationPreview
-                                  proposal={(part as any).input as TaskProposal}
-                                  onConfirm={() => {}}
-                                  onCancel={() => {}}
-                                />
-                              </div>
-                            );
-                          }
-                        }
+                    {failedParts.map((part) => (
+                      <div key={part.toolCallId} className="text-xs text-destructive bg-destructive/10 p-2 rounded border border-destructive/20">
+                        A lookup failed. The answer may be incomplete.
+                      </div>
+                    ))}
 
-                        if ((part as any).type === "tool-proposeStoryPlan") {
-                          if ((part as any).state === "input-available") {
-                            return (
-                              <div key={index} className="mt-3 w-full">
-                                <StoryPlanPreview
-                                  proposal={(part as any).input as StoryPlanProposal}
-                                  onRegenerate={() => {
-                                    if (!isLoading) {
-                                      sendMessage({ text: "Please regenerate the story plan with different assignments or subtask breakdown." });
-                                    }
-                                  }}
-                                />
-                              </div>
-                            );
-                          }
-                        }
-
-                        const isGenericTool = (part as any).type === "tool-invocation" || ((part as any).type?.startsWith("tool-") && (part as any).type !== "tool-proposeStory" && (part as any).type !== "tool-proposeStoryPlan");
-                        if (isGenericTool) {
-                           const state = (part as any).state || (part as any).toolInvocation?.state;
-                           if (state === "partial-call" || state === "call") {
-                             return (
-                               <div key={index} className="flex items-center gap-2 text-xs text-muted-foreground mt-2 bg-background/50 p-2 rounded border">
-                                 <Loader2 className="h-3 w-3 animate-spin" />
-                                 Working...
-                               </div>
-                             );
-                           }
-                        }
-
-                        return null;
-                      })}
-                    </div>
+                    {/* BUG-31: proposal cards use the full panel width. */}
+                    {proposalParts.map((part) => (
+                      <div key={part.toolCallId} className="w-full min-w-0">
+                        {part.type === "tool-proposeTaskUpdate" ? (
+                          <TaskUpdatePreview
+                            proposal={part.input as TaskUpdateProposal}
+                            proposalId={part.toolCallId ?? `${message.id}-update`}
+                          />
+                        ) : part.type === "tool-proposeStory" ? (
+                          <TaskGenerationPreview
+                            proposal={part.input as TaskProposal}
+                            proposalId={part.toolCallId ?? `${message.id}-story`}
+                          />
+                        ) : (
+                          <StoryPlanPreview
+                            proposal={part.input as StoryPlanProposal}
+                            proposalId={part.toolCallId ?? `${message.id}-plan`}
+                            onRegenerate={() => {
+                              send("Please regenerate the story plan with different assignments or subtask breakdown.");
+                            }}
+                          />
+                        )}
+                      </div>
+                    ))}
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
-              {isLoading && (
-                <div className="flex items-start gap-3">
+              {showTyping && (
+                <div className="flex items-start gap-3" aria-label="Assistant is typing">
                   <div className="bg-blue-100 dark:bg-blue-900/50 p-1.5 rounded-md shrink-0">
                     <Bot className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   </div>
@@ -331,41 +461,16 @@ export const AIAssistant = () => {
                 </div>
               )}
 
-              {error && (() => {
-                const is429 = error.message?.includes("429") || error.message?.toLowerCase().includes("quota") || error.message?.includes("RESOURCE_EXHAUSTED") || error.message?.toLowerCase().includes("rate limit");
-                const is503 = error.message?.includes("503") || error.message?.toLowerCase().includes("overloaded") || error.message?.toLowerCase().includes("service unavailable");
+              {isLoading && isSlow && (
+                <div className="text-xs text-muted-foreground text-center">
+                  This is taking longer than usual…{" "}
+                  <button type="button" onClick={stop} className="underline font-medium">
+                    Stop
+                  </button>
+                </div>
+              )}
 
-                let retryDelayMessage = "Please try again after the quota resets.";
-                const retryMatch = error.message?.match(/RETRY_(\d+)/);
-                if (retryMatch) {
-                   const seconds = parseInt(retryMatch[1], 10);
-                   if (seconds > 3600) {
-                     const hours = Math.ceil(seconds / 3600);
-                     retryDelayMessage = `Please try again in about ${hours} hour${hours === 1 ? '' : 's'}.`;
-                   } else {
-                     const minutes = Math.ceil(seconds / 60);
-                     retryDelayMessage = `Please try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`;
-                   }
-                }
-
-                return (
-                  <div className="flex flex-col items-center justify-center p-4 bg-destructive/10 text-destructive rounded-lg border border-destructive/20 text-sm mt-2 text-center">
-                    <p className="font-medium mb-1">
-                      {is429 ? "The AI assistant has temporarily reached its Gemini request limit." :
-                       is503 ? "The AI service is temporarily busy." :
-                       "Something went wrong."}
-                    </p>
-                    <p className="text-xs opacity-80 mb-3">
-                      {is429 ? retryDelayMessage :
-                       is503 ? "Please try again in a moment." :
-                       "Failed to generate a response."}
-                    </p>
-                    <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-                      Refresh page
-                    </Button>
-                  </div>
-                );
-              })()}
+              {errorView}
             </div>
           </div>
 
@@ -378,21 +483,35 @@ export const AIAssistant = () => {
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask about your workspace, projects or tasks..."
+                placeholder="Ask about your workspace…"
+                aria-label="Message the assistant"
                 className="min-h-[44px] max-h-[120px] resize-none border-0 focus-visible:ring-0 bg-transparent py-3 px-3 shadow-none text-sm"
                 disabled={isLoading}
                 rows={1}
               />
 
-              <Button
-                type="submit"
-                size="icon"
-                disabled={isLoading || !input.trim()}
-                className="shrink-0 h-9 w-9 mb-1 mr-1 rounded-md"
-              >
-                <Send className="h-4 w-4" />
-                <span className="sr-only">Send message</span>
-              </Button>
+              {isLoading ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  onClick={stop}
+                  className="shrink-0 h-9 w-9 mb-1 mr-1 rounded-md"
+                >
+                  <Square className="h-4 w-4" />
+                  <span className="sr-only">Stop generating</span>
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={!input.trim()}
+                  className="shrink-0 h-9 w-9 mb-1 mr-1 rounded-md"
+                >
+                  <Send className="h-4 w-4" />
+                  <span className="sr-only">Send message</span>
+                </Button>
+              )}
             </form>
             <div className="text-[10px] text-center text-muted-foreground mt-2">
               AI can make mistakes. Verify important information.

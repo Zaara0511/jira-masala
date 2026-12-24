@@ -1,6 +1,5 @@
 "use client";
 
-import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -29,9 +28,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { Task, TaskStatus } from "../types";
-import { createTaskSchema } from "../schemas";
+import { Task, TaskPriority, TaskStatus } from "../types";
+import { EstimateSelect, PrioritySelect } from "./story-fields";
+import { taskFormSchema, type TaskFormInput, type TaskFormValues } from "../schemas";
+import { dueDateToLocalDate, localDateToKey } from "@/lib/dates";
 import { useUpdateTask } from "../api/use-update-task";
+import { ChangeImpactPreview } from "@/features/insights/components/change-impact-preview";
 
 interface EditTaskFormProps {
   onCancel?: () => void;
@@ -43,16 +45,31 @@ interface EditTaskFormProps {
 export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialValues }: EditTaskFormProps) => {
   const { mutate, isPending } = useUpdateTask();
 
-  const form = useForm<z.infer<typeof createTaskSchema>>({
-    resolver: zodResolver(createTaskSchema.omit({ workspaceId: true, description: true, })),
+  const form = useForm<TaskFormInput, unknown, TaskFormValues>({
+    resolver: zodResolver(taskFormSchema.omit({ description: true })),
     defaultValues: {
-      ...initialValues,
-      dueDate: initialValues.dueDate ? new Date(initialValues.dueDate) : undefined,
+      name: initialValues.name,
+      status: initialValues.status,
+      projectId: initialValues.projectId,
+      assigneeId: initialValues.assigneeId,
+      weight: initialValues.weight,
+      priority: initialValues.priority ?? TaskPriority.NONE,
+      dueDate: dueDateToLocalDate(initialValues.dueDate) ?? undefined,
     },
   });
 
-  const onSubmit = (values: z.infer<typeof createTaskSchema>) => {
-    mutate({ json: values, param: { taskId: initialValues.$id } }, {
+  const [watchedAssignee, watchedDue, watchedWeight, watchedStatus] = form.watch(["assigneeId", "dueDate", "weight", "status"]);
+
+  const onSubmit = (values: TaskFormValues) => {
+    mutate({
+      json: {
+        ...values,
+        dueDate: localDateToKey(values.dueDate),
+        // POT-04: reject the save if someone else changed the story meanwhile.
+        expectedUpdatedAt: initialValues.$updatedAt,
+      },
+      param: { taskId: initialValues.$id },
+    }, {
       onSuccess: () => {
         form.reset();
         onCancel?.();
@@ -220,66 +237,48 @@ export const EditTaskForm = ({ onCancel, projectOptions, memberOptions, initialV
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name="weight"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      Weight
-                    </FormLabel>
-                    <Select
-                      value={field.value !== undefined && field.value !== null ? String(field.value) : "none"}
-                      onValueChange={(val) => field.onChange(val === "none" ? undefined : Number(val))}
-                    >
-
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="priority"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Priority</FormLabel>
                       <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select weight (Optional)" />
-                        </SelectTrigger>
+                        <PrioritySelect value={field.value} onChange={field.onChange} />
                       </FormControl>
                       <FormMessage />
-                      <SelectContent>
-                        <SelectItem value="none">
-                          <span className="text-muted-foreground">No weight (Unassigned)</span>
-                        </SelectItem>
-                        <SelectItem value="5">
-                          <div className="flex items-center gap-x-2">
-                            <span className="size-2 rounded-full bg-red-500" />
-                            <span>5 · Critical</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="4">
-                          <div className="flex items-center gap-x-2">
-                            <span className="size-2 rounded-full bg-orange-500" />
-                            <span>4 · High</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="3">
-                          <div className="flex items-center gap-x-2">
-                            <span className="size-2 rounded-full bg-amber-500" />
-                            <span>3 · Medium</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="2">
-                          <div className="flex items-center gap-x-2">
-                            <span className="size-2 rounded-full bg-blue-500" />
-                            <span>2 · Low</span>
-                          </div>
-                        </SelectItem>
-                        <SelectItem value="1">
-                          <div className="flex items-center gap-x-2">
-                            <span className="size-2 rounded-full bg-slate-500" />
-                            <span>1 · Very Low</span>
-                          </div>
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </FormItem>
-                )}
-              />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="weight"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Estimate (points)</FormLabel>
+                      <FormControl>
+                        <EstimateSelect value={field.value as number | undefined} onChange={field.onChange} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             </div>
 
+            <div className="mt-4">
+              <ChangeImpactPreview
+                taskId={initialValues.$id}
+                original={initialValues}
+                current={{
+                  assigneeId: watchedAssignee,
+                  dueDate: watchedDue instanceof Date ? localDateToKey(watchedDue) : null,
+                  weight: watchedWeight === undefined || watchedWeight === "" ? null : Number(watchedWeight),
+                  status: watchedStatus,
+                }}
+              />
+            </div>
             <DottedSeparator className="py-7" />
             <div className="flex items-center justify-between">
               <Button

@@ -10,6 +10,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
+import { toast } from "sonner";
+import { checkImageFile } from "@/lib/image-upload";
+import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -32,6 +35,8 @@ interface CreateProjectFormProps {
   onCancel?: () => void;
 };
 
+const projectFormSchema = createProjectSchema.omit({ workspaceId: true });
+
 export const CreateProjectForm = ({ onCancel }: CreateProjectFormProps) => {
   const workspaceId = useWorkspaceId();
   const router = useRouter();
@@ -39,14 +44,14 @@ export const CreateProjectForm = ({ onCancel }: CreateProjectFormProps) => {
 
   const inputRef = useRef<HTMLInputElement>(null);
   
-  const form = useForm<z.infer<typeof createProjectSchema>>({
-    resolver: zodResolver(createProjectSchema.omit({ workspaceId: true })),
+  const form = useForm<z.infer<typeof projectFormSchema>>({
+    resolver: zodResolver(projectFormSchema),
     defaultValues: {
       name: "",
     },
   });
 
-  const onSubmit = (values: z.infer<typeof createProjectSchema>) => {
+  const onSubmit = (values: z.infer<typeof projectFormSchema>) => {
     const finalValues = {
       ...values,
       workspaceId,
@@ -64,6 +69,12 @@ export const CreateProjectForm = ({ onCancel }: CreateProjectFormProps) => {
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const problem = checkImageFile(file);
+      if (problem) {
+        toast.error(problem);
+        e.target.value = "";
+        return;
+      }
       form.setValue("image", file);
     }
   };
@@ -129,12 +140,12 @@ export const CreateProjectForm = ({ onCancel }: CreateProjectFormProps) => {
                       <div className="flex flex-col">
                         <p className="text-sm">Project Icon</p>
                         <p className="text-sm text-muted-foreground">
-                          JPG, PNG, SVG or JPEG, max 1mb
+                          PNG, JPEG, GIF or WebP, max 1 MB
                         </p>
                         <input
                           className="hidden"
                           type="file"
-                          accept=".jpg, .png, .jpeg, .svg"
+                          accept={IMAGE_ACCEPT}
                           ref={inputRef}
                           onChange={handleImageChange}
                           disabled={isPending}

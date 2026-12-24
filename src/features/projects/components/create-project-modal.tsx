@@ -10,7 +10,7 @@ export const CreateProjectModal = () => {
   const { isOpen, setIsOpen, close } = useCreateProjectModal();
 
   return (
-    <ResponsiveModal open={isOpen} onOpenChange={setIsOpen}>
+    <ResponsiveModal open={isOpen} onOpenChange={setIsOpen} title="Create a project">
       <CreateProjectForm onCancel={close} />
     </ResponsiveModal>
   );

@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskPriority } from "@/features/tasks/types";
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
 import { useState } from "react";
 import {
   Card,
@@ -26,13 +28,17 @@ import { useCreateTask } from "@/features/tasks/api/use-create-task";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 import { TaskStatus } from "@/features/tasks/types";
 import { toast } from "sonner";
+import { localDateToKey, toDateKey } from "@/lib/dates";
+
+import { getProposal, markCreated, requestIdFor } from "../lib/proposal-store";
 
 // ─── Types ───────────────────────────────────────────────
 
 export interface StoryPlanSubtask {
   title: string;
   description?: string;
-  priority?: number;
+  /** Estimate in points. */
+  estimate?: number;
   dueDate: string;
   suggestedAssigneeId?: string;
   suggestedAssigneeName?: string;
@@ -55,7 +61,9 @@ export interface StoryPlanProposal {
     description: string;
     projectId: string;
     projectName: string;
-    priority?: number;
+    /** Estimate in points. */
+    estimate?: number;
+    priority?: TaskPriority;
     acceptanceCriteria: string[];
     dueDate: string;
     suggestedAssigneeId?: string;
@@ -69,12 +77,12 @@ export interface StoryPlanProposal {
 
 // ─── Helpers ─────────────────────────────────────────────
 
-const weightLabel = (w?: number): string => {
-  if (!w) return "";
-  if (w <= 2) return "Low";
-  if (w <= 4) return "Medium";
-  if (w <= 8) return "High";
-  return "Critical";
+/** "Dec 25, 2026" for a calendar day, the same in every timezone (BUG-15). */
+const dueLabel = (value: string) => {
+  const key = toDateKey(value);
+  if (!key) return "Not set";
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 };
 
 const workloadBadgeColor = (level: string) => {
@@ -94,16 +102,22 @@ const workloadBadgeColor = (level: string) => {
 
 interface Props {
   proposal: StoryPlanProposal;
+  /** The AI tool call ID: identifies this plan across re-renders. */
+  proposalId: string;
   onRegenerate?: () => void;
 }
 
-export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
+/** A plan date ("2026-12-25" or ISO) as a date key, or today if missing. */
+const planDueKey = (value: string) => toDateKey(value) ?? localDateToKey(new Date());
+
+export const StoryPlanPreview = ({ proposal, proposalId, onRegenerate }: Props) => {
   const workspaceId = useWorkspaceId();
   const { mutate: createTask, isPending } = useCreateTask();
   const [isCreating, setIsCreating] = useState(false);
-  const [createdCount, setCreatedCount] = useState(0);
+  const [createdCount, setCreatedCount] = useState(() => getProposal(proposalId).createdTaskIds.length);
   const [totalToCreate, setTotalToCreate] = useState(0);
-  const [isDone, setIsDone] = useState(false);
+  // BUG-05: survives closing and reopening the assistant panel.
+  const [isDone, setIsDone] = useState(() => getProposal(proposalId).done);
   const [showSubtasks, setShowSubtasks] = useState(true);
   const [showWorkload, setShowWorkload] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +130,15 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
     setIsCreating(true);
     const total = 1 + subtasks.length; // parent story + subtasks
     setTotalToCreate(total);
-    setCreatedCount(0);
+
+    // Resume after a partial failure: items already created are skipped, and
+    // every item carries its own idempotency key, so nothing is duplicated.
+    const alreadyCreated = getProposal(proposalId).createdTaskIds.length;
+    setCreatedCount(alreadyCreated);
+    if (alreadyCreated > 0) {
+      createSubtasksSequentially(alreadyCreated - 1);
+      return;
+    }
 
     // Create parent story first
     createTask(
@@ -132,8 +154,10 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
           projectId: story.projectId,
           workspaceId,
           status: TaskStatus.BACKLOG,
-          dueDate: new Date(story.dueDate),
-          weight: story.priority,
+          dueDate: planDueKey(story.dueDate),
+          weight: story.estimate,
+          ...(story.priority ? { priority: story.priority } : {}),
+          requestId: requestIdFor(proposalId, 0),
           assigneeId:
             story.suggestedAssigneeId ||
             workloadSummary.find((member) => member.proposedNewTasks > 0)?.memberId ||
@@ -142,7 +166,8 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: ({ data }) => {
+          markCreated(proposalId, data.$id, subtasks.length === 0);
           setCreatedCount(1);
           // Now create all subtasks sequentially
           createSubtasksSequentially(0);
@@ -159,6 +184,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
 
   const createSubtasksSequentially = (index: number) => {
     if (index >= subtasks.length) {
+      markCreated(proposalId, getProposal(proposalId).createdTaskIds[0], true);
       setIsDone(true);
       setIsCreating(false);
       toast.success(
@@ -176,8 +202,9 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
           projectId: story.projectId,
           workspaceId,
           status: TaskStatus.BACKLOG,
-          dueDate: new Date(subtask.dueDate),
-          weight: subtask.priority,
+          dueDate: planDueKey(subtask.dueDate),
+          weight: subtask.estimate,
+          requestId: requestIdFor(proposalId, index + 1),
           assigneeId:
             subtask.suggestedAssigneeId ||
             workloadSummary.find((member) => member.proposedNewTasks > 0)?.memberId ||
@@ -186,7 +213,8 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: ({ data }) => {
+          markCreated(proposalId, data.$id, false);
           setCreatedCount((prev) => prev + 1);
           createSubtasksSequentially(index + 1);
         },
@@ -216,7 +244,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
   }
 
   return (
-    <Card className="w-full bg-white dark:bg-slate-900 border shadow-sm overflow-hidden">
+    <Card className="w-full bg-card border shadow-sm overflow-hidden">
       {/* ── Header ─────────────────────────────────────── */}
       <CardHeader className="p-4 pb-3 border-b bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30">
         <CardTitle className="text-sm flex items-center gap-2 font-semibold">
@@ -233,11 +261,10 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-sm">{story.title}</span>
-            {story.priority && (
-              <Badge variant="outline" className="text-[10px]">
-                Weight: {story.priority} ({weightLabel(story.priority)})
-              </Badge>
-            )}
+            <span className="flex shrink-0 items-center gap-1">
+              <TaskPriorityBadge priority={story.priority} />
+              <TaskEstimateBadge weight={story.estimate} showEmpty={false} />
+            </span>
           </div>
           <p className="text-muted-foreground leading-relaxed">
             {story.description}
@@ -247,7 +274,7 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
               {story.projectName}
             </Badge>
             {story.dueDate && (
-              <span>Due: {new Date(story.dueDate).toLocaleDateString()}</span>
+              <span>Due: {dueLabel(story.dueDate)}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 text-[11px]">
@@ -306,17 +333,10 @@ export const StoryPlanPreview = ({ proposal, onRegenerate }: Props) => {
                     <div className="flex items-center gap-2 shrink-0">
                       {subtask.dueDate && (
                         <span className="text-[10px] text-muted-foreground">
-                          Due: {new Date(subtask.dueDate).toLocaleDateString()}
+                          Due: {dueLabel(subtask.dueDate)}
                         </span>
                       )}
-                      {subtask.priority && (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] shrink-0"
-                        >
-                          W:{subtask.priority}
-                        </Badge>
-                      )}
+                      <TaskEstimateBadge weight={subtask.estimate} showEmpty={false} className="text-[10px]" />
                     </div>
                   </div>
 

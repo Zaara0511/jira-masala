@@ -3,6 +3,8 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
+import { invalidateTaskData } from "@/lib/query-invalidation";
 
 type ResponseType = InferResponseType<typeof client.api.projects[":projectId"]["$delete"], 200>;
 type RequestType = InferRequestType<typeof client.api.projects[":projectId"]["$delete"]>;
@@ -19,7 +21,7 @@ export const useDeleteProject = () => {
       const response = await client.api.projects[":projectId"]["$delete"]({ param });
 
       if (!response.ok) {
-        throw new Error("Failed to delete project");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to delete project"));
       }
 
       return await response.json();
@@ -28,10 +30,12 @@ export const useDeleteProject = () => {
       toast.success("Project deleted");
 
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      // The project's stories were deleted with it.
+      invalidateTaskData(queryClient);
       queryClient.invalidateQueries({ queryKey: ["project", data.$id] });
     },
-    onError: () => {
-      toast.error("Failed to delete project");
+    onError: (error) => {
+      toast.error(error.message || "Failed to delete project");
     }
   });
 

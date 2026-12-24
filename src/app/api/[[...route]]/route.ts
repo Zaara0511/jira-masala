@@ -1,35 +1,12 @@
-import { Hono } from "hono";
 import { handle } from "hono/vercel";
 
-import auth from "@/features/auth/server/route";
-import members from "@/features/members/server/route";
-import workspaces from "@/features/workspaces/server/route";
-import projects from "@/features/projects/server/route";
-import tasks from "@/features/tasks/server/route";
-import activities from "@/features/activities/server/route";
-import ai from "@/features/ai/server/route";
-import notifications from "@/features/notifications/server/route";
-import comments from "@/features/comments/server/route";
-import search from "@/features/search/server/route";
-
-const app = new Hono().basePath("/api");
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const routes = app
-  .route("/auth", auth)
-  .route("/members", members)
-  .route("/workspaces", workspaces)
-  .route("/projects", projects)
-  .route("/tasks", tasks)
-  .route("/activities", activities)
-  .route("/ai", ai)
-  .route("/notifications", notifications)
-  .route("/comments", comments)
-  .route("/search", search);
+import app from "@/server/app";
 
 export const GET = handle(app);
 export const POST = handle(app);
 export const PATCH = handle(app);
+// PUT is used by PUT /api/projects/:id/members/:memberId (project roles).
+export const PUT = handle(app);
 export const DELETE = handle(app);
 
-export type AppType = typeof routes;
+export type { AppType } from "@/server/app";

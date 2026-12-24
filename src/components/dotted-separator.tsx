@@ -11,7 +11,8 @@ interface DottedSeparatorProps {
 
 export const DottedSeparator = ({
   className,
-  color = "#d4d4d8",
+  // Themes may set --separator; Original keeps #d4d4d8.
+  color = "var(--separator, #d4d4d8)",
   height = "2px",
   dotSize = "2px",
   gapSize = "6px",
@@ -20,7 +21,7 @@ export const DottedSeparator = ({
   const isHorizontal = direction === "horizontal";
 
   return (
-    <div className={cn(
+    <div data-separator={direction} className={cn(
       isHorizontal ? "w-full flex items-center" : "h-full flex flex-col items-center",
       className,
     )}>

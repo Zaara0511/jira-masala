@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   format,
@@ -16,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EventCard } from "./event-card";
 
 import { Task } from "../types";
+import { dueDateToLocalDate } from "@/lib/dates";
 
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "./data-calendar.css";
@@ -34,6 +34,9 @@ const localizer = dateFnsLocalizer({
 
 interface DataCalendarProps {
   data: Task[];
+  /** The month being viewed. Owned by the parent, so it survives data refreshes and filter changes. */
+  month: Date;
+  onMonthChange: (month: Date) => void;
 };
 
 interface CustomToolbarProps {
@@ -48,6 +51,7 @@ const CustomToolbar = ({ date, onNavigate }: CustomToolbarProps) => {
         onClick={() => onNavigate("PREV")}
         variant="secondary"
         size="icon"
+        aria-label="Previous month"
       >
         <ChevronLeftIcon className="size-4" />
       </Button>
@@ -59,6 +63,7 @@ const CustomToolbar = ({ date, onNavigate }: CustomToolbarProps) => {
         onClick={() => onNavigate("NEXT")}
         variant="secondary"
         size="icon"
+        aria-label="Next month"
       >
         <ChevronRightIcon className="size-4" />
       </Button>
@@ -68,14 +73,19 @@ const CustomToolbar = ({ date, onNavigate }: CustomToolbarProps) => {
 
 export const DataCalendar = ({
   data,
+  month: value,
+  onMonthChange: setValue,
 }: DataCalendarProps) => {
-  const [value, setValue] = useState(
-    data.length > 0 ? new Date(data[0].dueDate) : new Date()
-  );
 
-  const events = data.map((task) => ({
-    start: new Date(task.dueDate),
-    end: new Date(task.dueDate),
+  // Due dates are calendar days: place each story on that day in every
+  // timezone (POT-02), not on the day of a UTC instant.
+  const events = data
+    .map((task) => ({ task, day: dueDateToLocalDate(task.dueDate) }))
+    .filter((e): e is { task: Task; day: Date } => e.day !== null)
+    .map(({ task, day }) => ({
+    start: day,
+    end: day,
+    allDay: true,
     title: task.name,
     project: task.project,
     assignee: task.assignee,
@@ -101,7 +111,10 @@ export const DataCalendar = ({
       views={["month"]}
       defaultView="month"
       toolbar
-      showAllEvents
+      // BUG-12: cells show what fits plus "+N more", which opens a popup
+      // with every story of that day (showAllEvents clipped them silently).
+      popup
+      messages={{ showMore: (count: number) => `+${count} more` }}
       className="h-full"
       max={new Date(new Date().setFullYear(new Date().getFullYear() + 1))}
       formats={{

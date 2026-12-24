@@ -4,7 +4,9 @@ import { zValidator } from "@hono/zod-validator";
 import { Query } from "node-appwrite";
 
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { getMember } from "@/features/members/utils";
+import { hiddenProjectIds, loadAccess, projectScopeQueries, requireWorkspacePermission } from "@/lib/server/authz";
+import { notFound, safeErrorSummary, isKeyPermissionError } from "@/lib/server/errors";
+import { WorkspacePermission } from "@/lib/rbac";
 import { DATABASE_ID, ACTIVITIES_ID } from "@/config";
 import { Activity } from "../types";
 
@@ -15,13 +17,13 @@ const app = new Hono()
     zValidator(
       "query",
       z.object({
-        workspaceId: z.string(),
+        workspaceId: z.string().min(1),
         projectId: z.string().nullish(),
         userId: z.string().nullish(),
         eventCategory: z.string().nullish(),
         action: z.string().nullish(),
-        limit: z.coerce.number().optional().default(20),
-        offset: z.coerce.number().optional().default(0),
+        limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+        offset: z.coerce.number().int().min(0).optional().default(0),
       })
     ),
     async (c) => {
@@ -38,15 +40,10 @@ const app = new Hono()
         offset
       } = c.req.valid("query");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.VIEW_ACTIVITY);
+      const hidden = await hiddenProjectIds(databases, access);
+      if (projectId && hidden.has(projectId)) throw notFound("Project not found");
 
       const queries = [
         Query.equal("workspaceId", workspaceId),
@@ -56,6 +53,10 @@ const app = new Hono()
       ];
 
       if (projectId) queries.push(Query.equal("projectId", projectId));
+      // G5: only activity from projects the caller can see now, plus genuine
+      // workspace events (no project). History of deleted projects is shown
+      // to owners and admins only. A positive filter keeps totals exact.
+      queries.push(...(await projectScopeQueries(databases, access)));
       if (userId) queries.push(Query.equal("userId", userId));
       if (eventCategory) queries.push(Query.equal("eventCategory", eventCategory));
       if (action) queries.push(Query.equal("action", action));
@@ -69,7 +70,8 @@ const app = new Hono()
 
         return c.json({ data: activities });
       } catch (error) {
-        console.error("Failed to list activities", error);
+        if (isKeyPermissionError(error)) throw error;
+        console.error("Failed to list activities", safeErrorSummary(error));
         return c.json({ data: { documents: [], total: 0 } });
       }
     }

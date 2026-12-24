@@ -22,6 +22,7 @@ import {
   Form,
   FormControl,
   FormField,
+  FormLabel,
   FormItem,
   FormMessage,
 } from "@/components/ui/form";
@@ -91,11 +92,13 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Name</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
                       type="text"
                       placeholder="Enter your name"
+                      autoComplete="name"
                     />
                   </FormControl>
                   <FormMessage />
@@ -107,10 +110,12 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Email</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
                       type="email"
+                      autoComplete="email"
                       placeholder="Enter email address"
                     />
                   </FormControl>
@@ -123,10 +128,12 @@ export const SignUpCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Password</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
                       type="password"
+                      autoComplete="new-password"
                       placeholder="Enter your password"
                     />
                   </FormControl>
@@ -152,7 +159,7 @@ export const SignUpCard = () => {
           className="w-full"
         >
           <FcGoogle className="mr-2 size-5" />
-          {providerLoading === "google" ? "Signing in with Google..." : "Login with Google"}
+          {providerLoading === "google" ? "Signing up with Google..." : "Sign up with Google"}
         </Button>
         <Button
           onClick={() => handleProvider("github")}
@@ -162,7 +169,7 @@ export const SignUpCard = () => {
           className="w-full"
         >
           <FaGithub className="mr-2 size-5" />
-          {providerLoading === "github" ? "Signing in with Github..." : "Login with Github"}
+          {providerLoading === "github" ? "Signing up with GitHub..." : "Sign up with GitHub"}
         </Button>
       </CardContent>
       <div className="px-7">

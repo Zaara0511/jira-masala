@@ -1,10 +1,12 @@
-import { FolderIcon, ListChecksIcon, ScaleIcon, UserIcon } from "lucide-react";
+import { FlagIcon, FolderIcon, ListChecksIcon, ScaleIcon, UserIcon, XIcon } from "lucide-react";
+import { ESTIMATE_OPTIONS, PRIORITY_OPTIONS } from "@/lib/story-scales";
 
 import { useGetMembers } from "@/features/members/api/use-get-members";
 import { useGetProjects } from "@/features/projects/api/use-get-projects";
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { DatePicker } from "@/components/date-picker";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -14,14 +16,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { TaskStatus } from "../types";
+import { TaskPriority, TaskStatus } from "../types";
 import { useTaskFilters } from "../hooks/use-task-filters";
+import { EVERYONE, useAnyTaskFilter, useAssigneeFilter } from "../hooks/use-assignee-filter";
 
 interface DataFiltersProps {
   hideProjectFilter?: boolean;
+  /** My Stories: no assignee in the URL means "me" (see useAssigneeFilter). */
+  defaultToMine?: boolean;
 };
 
-export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
+export const DataFilters = ({ hideProjectFilter, defaultToMine = false }: DataFiltersProps) => {
   const workspaceId = useWorkspaceId();
 
   const { data: projects, isLoading: isLoadingProjects } = useGetProjects({ workspaceId });
@@ -34,25 +39,26 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
     label: project.name,
   }));
 
-  const memberOptions = members?.documents.map((member) => ({
-    value: member.$id,
-    label: member.designation ? `${member.name} (${member.designation})` : member.name,
-  }));
+  const assignee = useAssigneeFilter(defaultToMine);
+
+  const memberOptions = members?.documents.map((member) => {
+    const name = member.$id === assignee.myId ? `${member.name} (you)` : member.name;
+    return {
+      value: member.$id,
+      label: member.designation ? `${name} (${member.designation})` : name,
+    };
+  });
 
   const [{
     status,
-    assigneeId,
     projectId,
     dueDate,
     weight,
+    priority,
   }, setFilters] = useTaskFilters();
 
   const onStatusChange = (value: string) => {
     setFilters({ status: value === "all" ? null : value as TaskStatus });
-  };
-
-  const onAssigneeChange = (value: string) => {
-    setFilters({ assigneeId: value === "all" ? null : value as string });
   };
 
   const onProjectChange = (value: string) => {
@@ -63,16 +69,22 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
     setFilters({ weight: value === "all" ? null : value });
   };
 
+  // QA-10: one place to see and reset every filter (the assignee goes back to
+  // the page's default: me on My Stories, everyone elsewhere).
+  const anyFilter = useAnyTaskFilter(defaultToMine, hideProjectFilter);
+  const clearAll = () =>
+    setFilters({ status: null, assigneeId: null, projectId: hideProjectFilter ? projectId : null, dueDate: null, weight: null, priority: null });
+
   if (isLoading) return null;
 
 
   return (
-    <div className="flex flex-col lg:flex-row gap-2">
+    <div className="flex flex-col lg:flex-row lg:flex-wrap gap-2">
       <Select
-        defaultValue={status ?? undefined}
+        value={status ?? "all"}
         onValueChange={(value) => onStatusChange(value)}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by status">
           <div className="flex items-center pr-2">
             <ListChecksIcon className="size-4 mr-2" />
             <SelectValue placeholder="All statuses" />
@@ -81,25 +93,26 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
         <SelectContent>
           <SelectItem value="all">All statuses</SelectItem>
           <SelectSeparator />
+          {/* Workflow order, as on the board (QA-10). */}
           <SelectItem value={TaskStatus.BACKLOG}>Backlog</SelectItem>
+          <SelectItem value={TaskStatus.TODO}>Todo</SelectItem>
           <SelectItem value={TaskStatus.IN_PROGRESS}>In Progress</SelectItem>
           <SelectItem value={TaskStatus.IN_REVIEW}>In Review</SelectItem>
-          <SelectItem value={TaskStatus.TODO}>Todo</SelectItem>
           <SelectItem value={TaskStatus.DONE}>Done</SelectItem>
         </SelectContent>
       </Select>
       <Select
-        defaultValue={assigneeId ?? undefined}
-        onValueChange={(value) => onAssigneeChange(value)}
+        value={assignee.selectValue}
+        onValueChange={assignee.setAssignee}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by assignee">
           <div className="flex items-center pr-2">
             <UserIcon className="size-4 mr-2" />
-            <SelectValue placeholder="All assignees" />
+            <SelectValue placeholder="Everyone" />
           </div>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All assignees</SelectItem>
+          <SelectItem value={EVERYONE}>Everyone</SelectItem>
           <SelectSeparator />
           {memberOptions?.map((member) => (
             <SelectItem key={member.value} value={member.value}>
@@ -110,10 +123,10 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
       </Select>
       {!hideProjectFilter && (
         <Select
-          defaultValue={projectId ?? undefined}
+          value={projectId ?? "all"}
           onValueChange={(value) => onProjectChange(value)}
         >
-          <SelectTrigger className="w-full lg:w-auto h-8">
+          <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by project">
             <div className="flex items-center pr-2">
               <FolderIcon className="size-4 mr-2" />
               <SelectValue placeholder="All projects" />
@@ -131,60 +144,60 @@ export const DataFilters = ({ hideProjectFilter }: DataFiltersProps) => {
         </Select>
       )}
       <Select
-        defaultValue={weight ?? undefined}
-        onValueChange={(value) => onWeightChange(value)}
+        value={priority ?? "all"}
+        onValueChange={(value) => setFilters({ priority: value === "all" ? null : (value as TaskPriority) })}
       >
-        <SelectTrigger className="w-full lg:w-auto h-8">
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by priority">
           <div className="flex items-center pr-2">
-            <ScaleIcon className="size-4 mr-2" />
-            <SelectValue placeholder="All weights" />
+            <FlagIcon className="size-4 mr-2" aria-hidden />
+            <SelectValue placeholder="All priorities" />
           </div>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">All weights</SelectItem>
+          <SelectItem value="all">All priorities</SelectItem>
           <SelectSeparator />
-          <SelectItem value="5">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-red-500" />
-              <span>5 · Critical</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="4">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-orange-500" />
-              <span>4 · High</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="3">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-amber-500" />
-              <span>3 · Medium</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="2">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-blue-500" />
-              <span>2 · Low</span>
-            </div>
-          </SelectItem>
-          <SelectItem value="1">
-            <div className="flex items-center gap-x-2">
-              <span className="size-2 rounded-full bg-slate-500" />
-              <span>1 · Very Low</span>
-            </div>
-          </SelectItem>
+          {PRIORITY_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        value={weight === "unweighted" ? "none" : weight ?? "all"}
+        onValueChange={(value) => onWeightChange(value)}
+      >
+        <SelectTrigger className="w-full lg:w-auto h-8" aria-label="Filter by estimate">
+          <div className="flex items-center pr-2">
+            <ScaleIcon className="size-4 mr-2" aria-hidden />
+            <SelectValue placeholder="All estimates" />
+          </div>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All estimates</SelectItem>
           <SelectSeparator />
-          <SelectItem value="unweighted">Unweighted</SelectItem>
+          {ESTIMATE_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={String(o.value)}>{o.label}</SelectItem>
+          ))}
+          <SelectSeparator />
+          <SelectItem value="none">No estimate</SelectItem>
         </SelectContent>
       </Select>
       <DatePicker
         placeholder="Due date"
         className="h-8 w-full lg:w-auto"
+        compact
         value={dueDate ? new Date(dueDate) : undefined}
         onChange={(date) => {
           setFilters({ dueDate: date ? date.toISOString() : null })
         }}
+        onClear={() => setFilters({ dueDate: null })}
+        clearLabel="Clear due date filter"
       />
+      {anyFilter && (
+        <Button variant="ghost" size="sm" className="h-8 self-start lg:self-auto" onClick={clearAll}>
+          <XIcon className="size-4 mr-1" aria-hidden />
+          Clear filters
+        </Button>
+      )}
     </div>
   );
 };

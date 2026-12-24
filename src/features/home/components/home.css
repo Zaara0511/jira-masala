@@ -1,0 +1,17 @@
+/* Homepage-only styles. Everything else uses Tailwind and the theme tokens. */
+
+/* Handwritten notes (Caveat, already defined for Garden Journal; downloaded only when used). */
+.jm-hand {
+  font-family: var(--font-garden-accent), "Comic Sans MS", cursive;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-home] {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Anchor jumps leave room for the sticky header. */
+[data-home] :target {
+  scroll-margin-top: 5rem;
+}

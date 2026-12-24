@@ -4,6 +4,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
 type ResponseType = InferResponseType<typeof client.api.auth.login["$post"]>;
 type RequestType = InferRequestType<typeof client.api.auth.login["$post"]>;
@@ -21,7 +22,7 @@ export const useLogin = () => {
       const response = await client.api.auth.login["$post"]({ json });
 
       if (!response.ok) {
-        throw new Error("Failed to login");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to login"));
       }
 
       return await response.json();
@@ -31,8 +32,8 @@ export const useLogin = () => {
       router.refresh();
       queryClient.invalidateQueries({ queryKey: ["current"] });
     },
-    onError: () => {
-      toast.error("Failed to log in");
+    onError: (error) => {
+      toast.error(error.message || "Failed to log in");
     },
   });
 

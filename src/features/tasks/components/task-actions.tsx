@@ -12,23 +12,34 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { useDeleteTask } from "../api/use-delete-task";
+import { useProjectAccess } from "@/features/projects/api/use-project-access";
+import { ProjectPermission } from "@/lib/rbac";
 import { useEditTaskModal } from "../hooks/use-edit-task-modal";
 
 interface TaskActionsProps {
   id: string;
   projectId: string;
+  /** The story's name, shown in the delete dialog (QA-17). */
+  name?: string;
   children: React.ReactNode;
 };
 
-export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
+/** What deleting a story removes (deleteTaskCascade). */
+export const STORY_DELETE_MESSAGE = "Its comments, notifications and dependency links are deleted too. This can't be undone.";
+
+export const TaskActions = ({ id, projectId, name, children }: TaskActionsProps) => {
   const workspaceId = useWorkspaceId();
   const router = useRouter();
 
   const { open } = useEditTaskModal();
+  // Show only what the server will accept (it checks again on every request).
+  const access = useProjectAccess(projectId);
+  const canEdit = access.can(ProjectPermission.EDIT_STORIES) || access.can(ProjectPermission.CHANGE_STATUS);
+  const canDelete = access.can(ProjectPermission.DELETE_STORIES);
   
   const [ConfirmDialog, confirm] = useConfirm(
-    "Delete story",
-    "This action cannot be undone.",
+    name ? `Delete "${name}"?` : "Delete this story?",
+    STORY_DELETE_MESSAGE,
     "destructive"
   );
   const { mutate, isPending } = useDeleteTask();
@@ -70,6 +81,7 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
             <ExternalLinkIcon className="size-4 mr-2 stroke-2" />
             Open Project
           </DropdownMenuItem>
+          {canEdit && (
           <DropdownMenuItem
             onClick={() => open(id)}
             className="font-medium p-[10px]"
@@ -77,14 +89,17 @@ export const TaskActions = ({ id, projectId, children }: TaskActionsProps) => {
             <PencilIcon className="size-4 mr-2 stroke-2" />
             Edit Story
           </DropdownMenuItem>
+          )}
+          {canDelete && (
           <DropdownMenuItem
             onClick={onDelete}
             disabled={isPending}
-            className="text-amber-700 focus:text-amber-700 font-medium p-[10px]"
+            className="text-destructive focus:text-destructive font-medium p-[10px]"
           >
             <TrashIcon className="size-4 mr-2 stroke-2" />
             Delete Story
           </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

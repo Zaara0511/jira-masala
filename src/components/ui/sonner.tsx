@@ -1,16 +1,20 @@
 "use client"
 
 import { useTheme } from "next-themes"
+
+import { useAppTheme } from "@/components/themes/theme-context"
 import { Toaster as Sonner } from "sonner"
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
+  // Artistic themes have one fixed mode; Original follows Light/Dark/System.
+  const { fixedMode } = useAppTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={(fixedMode ?? theme) as ToasterProps["theme"]}
       className="toaster group"
       toastOptions={{
         classNames: {

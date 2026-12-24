@@ -45,18 +45,18 @@ export const KanbanColumnHeader = ({
   const icon = statusIconMap[board];
 
   return (
-    <div className="px-2 py-1.5 flex items-center justify-between">
+    <div className="px-2 py-1.5 flex items-center justify-between" data-kanban-header={board}>
       <div className="flex items-center gap-x-2">
-        {icon}
+        <span data-status-icon={board} className="contents">{icon}</span>
         <h2 className="text-sm font-medium">
           {snakeCaseToTitleCase(board)}
         </h2>
-        <div className="size-5 flex items-center justify-center rounded-md bg-neutral-200 text-xs text-neutral-700 font-medium">
+        <div data-count className="size-5 flex items-center justify-center rounded-md bg-neutral-200 text-xs text-neutral-700 font-medium">
           {taskCount}
         </div>
       </div>
-      <Button onClick={open} variant="ghost" size="icon" className="size-5">
-        <PlusIcon className="size-4 text-neutral-500" />
+      <Button onClick={() => open(board)} variant="ghost" size="icon" className="size-5" aria-label={`New story in ${snakeCaseToTitleCase(board)}`}>
+        <PlusIcon className="size-4 text-muted-foreground" aria-hidden />
       </Button>
     </div>
   );

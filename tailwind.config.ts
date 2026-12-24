@@ -1,7 +1,11 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-    darkMode: ["class"],
+    // `dark:` utilities apply for Original in Dark mode and for the always-dark
+    // Scrapbook Archive theme, never under a light artistic theme even if Dark
+    // is saved. Specificity stays (0,1,0), the same as the previous ["class"].
+    // See docs/themes-plan.md.
+    darkMode: ["variant", '&:is(.dark:where(:not([data-theme]), [data-theme="original"]) *, [data-theme="scrapbook-archive"] *)'],
     content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",

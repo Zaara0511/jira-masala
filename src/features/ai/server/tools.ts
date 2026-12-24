@@ -8,8 +8,18 @@ import {
   MEMBERS_ID,
 } from "@/config";
 import { TaskStatus } from "@/features/tasks/types";
-import { getMember } from "@/features/members/utils";
 import { createAdminClient } from "@/lib/appwrite";
+import { hiddenProjectIds, loadAccess, type AccessContext } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
+import { dateKeyToStorage, diffDateKeys, toDateKey, todayKey } from "@/lib/dates";
+import { TaskPriority, type Task } from "@/features/tasks/types";
+import { isOverdue as isOverdueStory, isTerminal, priorityOf } from "@/lib/story-scales";
+import { detectBottlenecks } from "@/features/insights/lib/bottlenecks";
+import { explainChangeImpact } from "@/features/insights/lib/change-impact";
+import { buildHandoverBrief } from "@/features/insights/lib/handover";
+import { loadCommentsForTasks, loadInsightContext, toInsightTask } from "@/features/insights/server/service";
+import { buildGraph, downstream, longestChains, upstream } from "@/features/dependencies/lib/graph";
+import { getUserSummaries, listAllDocuments } from "@/lib/server/documents";
 
 interface AIUser {
   $id: string;
@@ -32,6 +42,7 @@ interface AITask {
   assigneeId: string;
   description?: string;
   weight?: number;
+  priority?: string;
 }
 
 interface AIMember {
@@ -41,150 +52,80 @@ interface AIMember {
   designation?: string;
 }
 
-/**
- * ─── CANONICAL TASK 1 WORKLOAD ENGINE ─────────────────────────────
- *
- * This is the SINGLE source of truth for workload scoring in the app.
- * It is used by:
- *   - the `getMembersWithWorkload` AI tool (Task 1 fair assignment), and
- *   - the Project Health engine (`../project-health.ts`) (Task 2).
- *
- * Do NOT duplicate this formula anywhere else.
- */
+// The workload formula lives in src/lib/workload.ts (pure, shared). Re-exported
+// here so existing imports keep working.
+export {
+  computeWorkloadScore,
+  DEFAULT_TASK_WEIGHT,
+  DUE_SOON_DAYS,
+  OVERLOADED_WORKLOAD_LEVEL,
+  WORKLOAD_LEVEL_HIGH_THRESHOLD,
+  WORKLOAD_LEVEL_MEDIUM_THRESHOLD,
+  type WorkloadScore,
+  type WorkloadTaskInput,
+} from "@/lib/workload";
+import { computeWorkloadScore } from "@/lib/workload";
 
-/** Default weight applied to unweighted tasks (Task 1 convention: MEDIUM). */
-export const DEFAULT_TASK_WEIGHT = 3;
-
-/** Deadline window used by Task 1 (and Project Health): tasks due within 3 days. */
-export const DUE_SOON_DAYS = 3;
-
-/** Task 1 workload level that counts as an "overloaded" member. */
-export const OVERLOADED_WORKLOAD_LEVEL = "High";
-
-/** Task 1 workload level boundaries (score thresholds). */
-export const WORKLOAD_LEVEL_MEDIUM_THRESHOLD = 15;
-export const WORKLOAD_LEVEL_HIGH_THRESHOLD = 35;
-
-export interface WorkloadTaskInput {
-  status: TaskStatus;
-  dueDate?: string;
-  weight?: number;
-};
-
-export interface WorkloadScore {
-  activeTasks: number;
-  activeWeight: number;
-  overdueTasks: number;
-  upcomingDeadlineTasks: number;
-  workloadScore: number;
-  workloadLevel: "Low" | "Medium" | "High";
-};
-
-/**
- * Compute a deterministic workload score for a member based on their active tasks.
- *
- * Formula:
- *   baseWeight       = sum of (task.weight ?? 3) for all active tasks
- *   overduePenalty    = overdueCount * 4
- *   deadlinePressure  = count of tasks due within 3 days * 2
- *   taskCountFactor   = activeCount * 0.5  (mild penalty for juggling many tasks)
- *
- *   workloadScore = baseWeight + overduePenalty + deadlinePressure + taskCountFactor
- *
- * Thresholds (workload levels):
- *   Low    : score <  15
- *   Medium : score >= 15 and < 35
- *   High   : score >= 35   (an "overloaded" member for Project Health)
- *
- * Deadline model (single deadline concept for the whole app):
- *   overdue            = due date before the start of "today"
- *   upcomingDeadline   = due within the next 3 days (today .. today + 3d)
- *
- * @param tasks Tasks belonging to a single member (any status; DONE is ignored).
- * @param now   Centralised reference time so one analysis is internally consistent.
- *              Defaults to the current server time.
- */
-export function computeWorkloadScore(
-  tasks: WorkloadTaskInput[],
-  now: Date = new Date(),
-): WorkloadScore {
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-
-  const threeDaysFromNow = new Date(today);
-  threeDaysFromNow.setDate(threeDaysFromNow.getDate() + DUE_SOON_DAYS);
-
-  const activeTasks = tasks.filter(
-    (t) => t.status !== TaskStatus.DONE
-  );
-
-  let activeWeight = 0;
-  let overdueTasks = 0;
-  let upcomingDeadlineTasks = 0;
-
-  for (const task of activeTasks) {
-    const weight = task.weight ?? DEFAULT_TASK_WEIGHT; // default weight for unweighted tasks
-    activeWeight += weight;
-
-    if (task.dueDate) {
-      const due = new Date(task.dueDate);
-      due.setHours(0, 0, 0, 0);
-
-      if (due < today) {
-        overdueTasks++;
-      } else if (due <= threeDaysFromNow) {
-        upcomingDeadlineTasks++;
-      }
-    }
-  }
-
-  const overduePenalty = overdueTasks * 4;
-  const deadlinePressure = upcomingDeadlineTasks * 2;
-  const taskCountFactor = activeTasks.length * 0.5;
-
-  const workloadScore = Math.round(
-    activeWeight + overduePenalty + deadlinePressure + taskCountFactor
-  );
-
-  let workloadLevel: "Low" | "Medium" | "High";
-  if (workloadScore < WORKLOAD_LEVEL_MEDIUM_THRESHOLD) {
-    workloadLevel = "Low";
-  } else if (workloadScore < WORKLOAD_LEVEL_HIGH_THRESHOLD) {
-    workloadLevel = "Medium";
-  } else {
-    workloadLevel = "High";
-  }
-
-  return {
-    activeTasks: activeTasks.length,
-    activeWeight,
-    overdueTasks,
-    upcomingDeadlineTasks,
-    workloadScore,
-    workloadLevel,
-  };
-}
+/** Tool output for a task: dates as plain calendar days (BUG-15). */
+const toAITaskResult = (task: AITask) => ({
+  id: task.$id,
+  name: task.name,
+  status: task.status,
+  dueDate: toDateKey(task.dueDate),
+  projectId: task.projectId,
+  assigneeId: task.assigneeId,
+  description: task.description,
+  /** Estimate in points (null = unestimated). */
+  estimate: typeof task.weight === "number" ? task.weight : null,
+  /** Priority (NONE when unset). Independent of the estimate. */
+  priority: priorityOf(task),
+});
 
 export const getAITools = (
   databases: Databases,
-  user: AIUser
+  user: AIUser,
+  timeZone: string = "UTC",
+  /** The conversation's workspace: tools refuse any other workspace ID. */
+  scope?: { workspaceId: string },
 ) => {
-  const checkWorkspaceAccess = async (workspaceId: string) => {
-    if (!user?.$id) {
-      throw new Error("Unauthorized");
+  const isOverdue = (task: AITask) => {
+    if (task.status === TaskStatus.DONE) return false;
+    const key = toDateKey(task.dueDate);
+    return !!key && diffDateKeys(key, todayKey(timeZone)) < 0;
+  };
+
+  /**
+   * Every tool call re-checks authorization with the shared RBAC model
+   * (src/lib/rbac.ts) at execution time; nothing the model or the browser
+   * sends is trusted:
+   *  - the workspace must be the conversation's workspace (a model-supplied
+   *    ID for another workspace is refused, even one the user belongs to);
+   *  - the caller must still be a member with workspace.ai.use (checked
+   *    fresh, so a removal or demotion applies to the next tool call);
+   *  - private projects the caller cannot see are excluded from every result.
+   */
+  const checkWorkspaceAccess = async (workspaceId: string, permission: WorkspacePermission = WorkspacePermission.USE_AI) => {
+    if (!user?.$id) throw new Error("Unauthorized");
+    if (scope && workspaceId !== scope.workspaceId) {
+      throw new Error("This conversation is about another workspace. Open that workspace to ask about it.");
     }
-
-    const member = await getMember({
-      databases,
-      workspaceId,
-      userId: user.$id,
-    });
-
-    if (!member) {
+    let access: AccessContext;
+    try {
+      access = await loadAccess(databases, workspaceId, user.$id);
+    } catch {
       throw new Error("You are not a member of this workspace");
     }
+    if (!access.can(WorkspacePermission.USE_AI) || !access.can(permission)) {
+      throw new Error("Your role does not allow this.");
+    }
+    const hidden = await hiddenProjectIds(databases, access);
+    return { member: access.member, access, hidden };
+  };
 
-    return member;
+  /** A project the caller can see in this workspace (private projects look missing). */
+  const projectInWorkspace = async (projectId: string, workspaceId: string, hidden?: Set<string>) => {
+    const project = await databases.getDocument(DATABASE_ID, PROJECTS_ID, projectId).catch(() => null);
+    return !!project && (project as unknown as { workspaceId: string }).workspaceId === workspaceId && !hidden?.has(projectId);
   };
 
   return {
@@ -207,7 +148,8 @@ export const getAITools = (
         search,
       }) => {
         try {
-          const member = await checkWorkspaceAccess(workspaceId);
+          const { member, hidden } = await checkWorkspaceAccess(workspaceId);
+          if (projectId && hidden.has(projectId)) return { error: "Project not found in this workspace." };
 
           const queries = [
             Query.equal("workspaceId", workspaceId),
@@ -226,37 +168,17 @@ export const getAITools = (
             queries.push(Query.search("name", search));
           }
 
-          const tasks = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            queries
-          );
+          const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks.documents as unknown as AITask[];
+          let resultTasks = (tasks as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
           if (overdue) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            resultTasks = resultTasks.filter(t => {
-              if (t.status === TaskStatus.DONE || !t.dueDate) return false;
-              const due = new Date(t.dueDate);
-              due.setHours(0, 0, 0, 0);
-              return due < today;
-            });
+            resultTasks = resultTasks.filter(isOverdue);
           }
 
-          return resultTasks.map((task) => ({
-            id: task.$id,
-            name: task.name,
-            status: task.status,
-            dueDate: task.dueDate,
-            projectId: task.projectId,
-            assigneeId: task.assigneeId,
-            description: task.description,
-            weight: task.weight,
-          }));
+          return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
-            error: error instanceof Error ? error.message : "Unable to get tasks",
+            error: error instanceof Error ? error.message : "Unable to get stories",
           };
         }
       },
@@ -272,7 +194,7 @@ export const getAITools = (
 
       execute: async ({ workspaceId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
           const projects = await databases.listDocuments(
             DATABASE_ID,
@@ -280,7 +202,7 @@ export const getAITools = (
             [Query.equal("workspaceId", workspaceId)]
           );
 
-          return (projects.documents as unknown as AIProject[]).map((project) => ({
+          return (projects.documents as unknown as AIProject[]).filter((project) => !hidden.has(project.$id)).map((project) => ({
             id: project.$id,
             name: project.name,
             imageUrl: project.imageUrl,
@@ -314,7 +236,8 @@ export const getAITools = (
         assigneeId,
       }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
+          if (projectId && hidden.has(projectId)) return { error: "Project not found in this workspace." };
 
           const queries = [
             Query.equal("workspaceId", workspaceId),
@@ -336,37 +259,17 @@ export const getAITools = (
             queries.push(Query.search("name", search));
           }
 
-          const tasks = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            queries
-          );
+          const tasks = await listAllDocuments(databases, TASKS_ID, queries);
 
-          let resultTasks = tasks.documents as unknown as AITask[];
+          let resultTasks = (tasks as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
           if (overdue) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            resultTasks = resultTasks.filter(t => {
-              if (t.status === TaskStatus.DONE || !t.dueDate) return false;
-              const due = new Date(t.dueDate);
-              due.setHours(0, 0, 0, 0);
-              return due < today;
-            });
+            resultTasks = resultTasks.filter(isOverdue);
           }
 
-          return resultTasks.map((task) => ({
-            id: task.$id,
-            name: task.name,
-            status: task.status,
-            dueDate: task.dueDate,
-            projectId: task.projectId,
-            assigneeId: task.assigneeId,
-            description: task.description,
-            weight: task.weight,
-          }));
+          return resultTasks.map(toAITaskResult);
         } catch (error: unknown) {
           return {
-            error: error instanceof Error ? error.message : "Unable to get tasks",
+            error: error instanceof Error ? error.message : "Unable to get stories",
           };
         }
       },
@@ -384,16 +287,20 @@ export const getAITools = (
         try {
           await checkWorkspaceAccess(workspaceId);
 
-          const members = await databases.listDocuments(
-            DATABASE_ID,
-            MEMBERS_ID,
-            [Query.equal("workspaceId", workspaceId)]
-          );
+          const members = (await listAllDocuments(databases, MEMBERS_ID, [
+            Query.equal("workspaceId", workspaceId),
+          ])) as unknown as AIMember[];
+          const { users } = await createAdminClient();
+          const names = await getUserSummaries(users, members.map((m) => m.userId));
 
-          return (members.documents as unknown as AIMember[]).map((member) => ({
+          // BUG-06: names let the model resolve "assign to Alish", and
+          // isCurrentUser resolves "assigned to me".
+          return members.map((member) => ({
             id: member.$id,
-            userId: member.userId,
+            name: names.get(member.userId)?.name ?? "Unknown user",
             role: member.role,
+            designation: member.designation,
+            isCurrentUser: member.userId === user.$id,
           }));
         } catch (error: unknown) {
           return {
@@ -408,7 +315,7 @@ export const getAITools = (
     // ──────────────────────────────────────────────────────
     getMembersWithWorkload: tool({
       description:
-        "Get workspace members together with their current workload analysis. Returns each member's name, designation/role, active task count, active task weight, overdue count, and a computed workload score. Use this BEFORE calling proposeStoryPlan so you can recommend fair task assignments. Also use this when the user asks about team workload or capacity.",
+        "Get workspace members together with their current workload analysis. Returns each member's name, designation/role, active task count, total open estimate points (activeWeight), overdue count, and a computed workload score. Use this BEFORE calling proposeStoryPlan so you can recommend fair task assignments. Also use this when the user asks about team workload or capacity.",
 
       inputSchema: z.object({
         workspaceId: z.string(),
@@ -416,7 +323,7 @@ export const getAITools = (
 
       execute: async ({ workspaceId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
           const { users } = await createAdminClient();
 
@@ -429,15 +336,10 @@ export const getAITools = (
           const members = membersResult.documents as unknown as AIMember[];
 
           // Fetch all workspace tasks (non-DONE for workload)
-          const tasksResult = await databases.listDocuments(
-            DATABASE_ID,
-            TASKS_ID,
-            [
-              Query.equal("workspaceId", workspaceId),
-              Query.limit(500),
-            ]
-          );
-          const allTasks = tasksResult.documents as unknown as AITask[];
+          // Workload counts only stories the caller can see.
+          const allTasks = ((await listAllDocuments(databases, TASKS_ID, [
+            Query.equal("workspaceId", workspaceId),
+          ])) as unknown as AITask[]).filter((t) => !hidden.has(t.projectId));
 
           // Build per-member workload data
           const memberWorkloads = await Promise.all(
@@ -456,11 +358,12 @@ export const getAITools = (
                 (t) => t.assigneeId === member.$id
               );
 
-              const workload = computeWorkloadScore(memberTasks);
+              const workload = computeWorkloadScore(memberTasks, new Date(), timeZone);
 
               return {
                 memberId: member.$id,
                 name: displayName,
+                isCurrentUser: member.userId === user.$id,
                 role: member.role,
                 designation: member.designation || "Unassigned",
                 activeTasks: workload.activeTasks,
@@ -511,20 +414,15 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
 
       execute: async ({ workspaceId, projectId }) => {
         try {
-          await checkWorkspaceAccess(workspaceId);
+          const { hidden } = await checkWorkspaceAccess(workspaceId);
 
-          // Verify the project belongs to this workspace
-          const project = await databases.getDocument(
-            DATABASE_ID,
-            PROJECTS_ID,
-            projectId,
-          );
-          if ((project as unknown as { workspaceId: string }).workspaceId !== workspaceId) {
+          // The project must be in this workspace and visible to the caller.
+          if (!(await projectInWorkspace(projectId, workspaceId, hidden))) {
             return { error: "Project not found in this workspace." };
           }
 
           const { analyzeProjectHealth } = await import("./project-health");
-          const result = await analyzeProjectHealth(databases, workspaceId, projectId);
+          const result = await analyzeProjectHealth(databases, workspaceId, projectId, { timeZone });
           return result;
         } catch (error: unknown) {
           return {
@@ -540,32 +438,34 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
 
     proposeStory: tool({
   description:
-    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it.",
+    "Propose a new software story for the Create Story form. This does not create anything in the database. The user must review and confirm it. Always carry over every field the user asked for: due date, status, assignee, project, estimate (points) and priority. The words weight or points from the user mean the estimate.",
 
   inputSchema: z.object({
     title: z.string(),
 
     description: z.string(),
 
-    projectId: z.string(),
+    projectId: z.string().describe("Project ID from getProjects."),
+
+    projectName: z.string().optional().describe("Human-readable project name."),
 
     dueDate: z
       .string()
       .optional()
       .describe(
-        "Suggested story due date as an ISO date string. Choose a realistic future date if the user did not specify one."
+        "Due date as a calendar day in YYYY-MM-DD format (no time). Use exactly the date the user asked for. If none was given, choose a realistic future date."
       ),
 
     status: z
       .nativeEnum(TaskStatus)
       .optional()
-      .describe("Suggested initial story status."),
+      .describe("Initial status. Use the status the user asked for (e.g. 'Todo' → TODO); default BACKLOG."),
 
     assigneeId: z
       .string()
       .optional()
       .describe(
-        "Recommended workspace member ID for the story assignee."
+        "Member ID (the `id` field from getMembers) of the assignee. For 'assign to me' use the member with isCurrentUser=true."
       ),
 
     assigneeName: z
@@ -575,13 +475,18 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
         "Human-readable name of the recommended assignee."
       ),
 
-    priority: z
+    estimate: z
       .number()
       .int()
       .min(1)
       .max(13)
       .optional()
-      .describe("Task weight from 1 to 13."),
+      .describe("Estimate in points (effort, not importance): 1, 2, 3, 5, 8 or 13."),
+
+    priority: z
+      .enum(TaskPriority)
+      .optional()
+      .describe("Priority (importance, not size). Only set it when the user asked for or clearly implied an urgency; otherwise omit it."),
 
     acceptanceCriteria: z.array(z.string()),
 
@@ -589,12 +494,13 @@ Do NOT repeat internal IDs in your response. Use task names and member names onl
       z.object({
         title: z.string(),
         description: z.string().optional(),
-        priority: z
+        estimate: z
           .number()
           .int()
           .min(1)
           .max(13)
-          .optional(),
+          .optional()
+          .describe("Estimate in points."),
       })
     ),
   }),
@@ -637,18 +543,23 @@ Rules for assignment:
           projectId: z.string().describe("Project ID from getProjects"),
           projectName: z.string().describe("Human-readable project name"),
 
-          priority: z
+          estimate: z
             .number()
             .int()
             .min(1)
             .max(13)
             .optional()
-            .describe("Story weight from 1 to 13"),
+            .describe("Story estimate in points: 1, 2, 3, 5, 8 or 13"),
+
+          priority: z
+            .enum(TaskPriority)
+            .optional()
+            .describe("Story priority, only when the user asked for or implied an urgency"),
 
           dueDate: z
             .string()
             .describe(
-              "Story deadline as an ISO date string. If the user gives a deadline, plan around it. If no deadline is given, choose a reasonable future deadline based on the estimated implementation effort."
+              "Story deadline as a calendar day in YYYY-MM-DD format. If the user gives a deadline, use it exactly. If no deadline is given, choose a reasonable future deadline based on the estimated implementation effort."
             ),
 
           suggestedAssigneeId: z
@@ -684,18 +595,18 @@ Rules for assignment:
       .optional()
       .describe("Brief description of the subtask"),
 
-    priority: z
+    estimate: z
       .number()
       .int()
       .min(1)
       .max(13)
       .optional()
-      .describe("Subtask weight from 1 to 13"),
+      .describe("Subtask estimate in points: 1, 2, 3, 5, 8 or 13"),
 
     dueDate: z
       .string()
       .describe(
-        "Subtask deadline as an ISO date string. It must be on or before the parent story deadline."
+        "Subtask deadline as a calendar day in YYYY-MM-DD format. It must be on or before the parent story deadline."
       ),
 
     suggestedAssigneeId: z
@@ -751,19 +662,191 @@ Rules for assignment:
 
     proposeTaskUpdate: tool({
       description:
-        "Propose an update to an existing task. This does not modify the database until the user confirms.",
+        "Propose a change to ONE existing story (status, priority, estimate, assignee or due date). This renders a review card with the current values, the proposed values and the impact on workload and deadlines. Nothing changes until the user clicks Apply. Use getTasks or getMyTasks first to find the story id, and getMembers for an assignee id. Never claim the change was made: the user applies it.",
 
       inputSchema: z.object({
-        taskId: z.string(),
-        status: z.nativeEnum(TaskStatus).optional(),
-        weight: z
-          .number()
-          .int()
-          .min(1)
-          .max(13)
-          .optional(),
-        assigneeId: z.string().optional(),
+        taskId: z.string().describe("Story id from getTasks/getMyTasks."),
+        status: z.enum(TaskStatus).optional(),
+        priority: z.enum(TaskPriority).optional().describe("New priority (importance)."),
+        estimate: z.number().int().min(1).max(13).optional().describe("New estimate in points (effort)."),
+        assigneeId: z.string().optional().describe("Member id from getMembers."),
+        dueDate: z.string().optional().describe("New due date, YYYY-MM-DD."),
+        reason: z.string().max(300).optional().describe("One sentence on why, in plain language, with no ids."),
       }),
+    }),
+
+    // ──────────────────────────────────────────────────────
+    // INSIGHTS (read-only, evidence-based)
+    // ──────────────────────────────────────────────────────
+    getBottlenecks: tool({
+      description: `Find where work is piling up in a project or the whole workspace: review queues, stories stalled in progress, overdue work concentrated on one person, open work concentrated on one person, stories due but not started, and stories assigned to people who left.
+Use it for "what's blocking us", "where are we stuck", "why is delivery slow", "what's the bottleneck".
+Each finding has evidence, the stories involved and a suggested action. Present the evidence, do not invent causes, and mention the limitations (dependencies are not tracked).`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        projectId: z.string().optional().describe("Limit to one project; omit for the whole workspace."),
+      }),
+      execute: async ({ workspaceId, projectId }) => {
+        try {
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.VIEW_INSIGHTS);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
+          return detectBottlenecks({ ...context, timeZone });
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to analyse bottlenecks" };
+        }
+      },
+    }),
+
+    getHandoverBrief: tool({
+      description: `Prepare a handover brief for one member: their open stories by urgency, what needs attention (overdue, due soon, stalled, waiting for review, open question), unanswered questions on their stories, recent discussion, recently finished work and colleagues with the lightest workload.
+Use it for "summarise what X is working on", "X is going on leave, what should someone pick up", "handover for X". Use getMembers to find the member id ("me" is isCurrentUser=true).
+Only report what the brief contains. Decisions are not recorded in the app, so never present a comment as a decision.`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        memberId: z.string().describe("Member id from getMembers."),
+        projectId: z.string().optional(),
+      }),
+      execute: async ({ workspaceId, memberId, projectId }) => {
+        try {
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.GENERATE_HANDOVER);
+          const target = await databases.getDocument(DATABASE_ID, MEMBERS_ID, memberId).catch(() => null);
+          if (!target || (target as unknown as AIMember & { workspaceId: string }).workspaceId !== workspaceId) {
+            return { error: "That member is not in this workspace." };
+          }
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId, hiddenProjectIds: hidden });
+          const comments = await loadCommentsForTasks(
+            databases,
+            workspaceId,
+            context.tasks.filter((t) => t.assigneeId === memberId).map((t) => t.id),
+          );
+          return buildHandoverBrief({ ...context, memberId, comments, timeZone });
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to prepare the handover brief" };
+        }
+      },
+    }),
+
+    getDependencies: tool({
+      description: `Read recorded story dependencies ("blocked by" links). Read-only.
+- With taskId: what that story waits on (direct and further up the chain) and what waits on it (direct and further down).
+- Without taskId: blocked stories, the stories blocking the most work, overdue blockers and the longest chain, for the workspace or one project.
+Use it for "which stories are blocked", "what is blocking X", "which story blocks the most work", "what must be done before X / before release". Find a story's id with getTasks first.
+Only report links this tool returns; never infer a dependency from names or descriptions.`,
+      inputSchema: z.object({
+        workspaceId: z.string(),
+        projectId: z.string().optional(),
+        taskId: z.string().optional().describe("Story id from getTasks/getMyTasks."),
+      }),
+      execute: async ({ workspaceId, projectId, taskId }) => {
+        try {
+          const { hidden } = await checkWorkspaceAccess(workspaceId, WorkspacePermission.VIEW_INSIGHTS);
+          if (projectId && !(await projectInWorkspace(projectId, workspaceId, hidden))) {
+            return { error: "Project not found in this workspace." };
+          }
+          const context = await loadInsightContext(databases, workspaceId, { projectId, withHistory: false, hiddenProjectIds: hidden });
+          const all = [...context.contextTasks, ...context.tasks];
+          const byId = new Map(all.map((t) => [t.id, t]));
+          const graph = buildGraph(context.dependencies);
+          const today = todayKey(timeZone);
+          const describe = (id: string) => {
+            const t = byId.get(id);
+            if (!t) return null;
+            return {
+              id,
+              name: t.name,
+              status: t.status,
+              done: isTerminal(t.status),
+              owner: context.memberNames.get(t.assigneeId) ?? "Former member",
+              dueDate: toDateKey(t.dueDate ?? undefined),
+              overdue: isOverdueStory(t, today),
+            };
+          };
+          const list = (ids: Iterable<string>) => Array.from(ids).map(describe).filter((x): x is NonNullable<typeof x> => !!x);
+
+          if (taskId) {
+            const story = describe(taskId);
+            if (!story) return { error: "Story not found in this scope." };
+            const up = upstream(graph, taskId);
+            const down = downstream(graph, taskId);
+            return {
+              story,
+              waitsOnDirectly: list(graph.blockedBy.get(taskId) ?? []),
+              mustFinishFirst: list(Array.from(up.keys()).sort((a, b) => up.get(b)! - up.get(a)!)).filter((s) => !s.done),
+              blocksDirectly: list(graph.blocks.get(taskId) ?? []),
+              affectedDownstream: list(Array.from(down.keys()).sort((a, b) => down.get(a)! - down.get(b)!)).filter((s) => !s.done),
+              isBlocked: list(graph.blockedBy.get(taskId) ?? []).some((s) => !s.done),
+            };
+          }
+
+          const open = context.tasks.filter((t) => !isTerminal(t.status));
+          const openIds = new Set(all.filter((t) => !isTerminal(t.status)).map((t) => t.id));
+          const blocked = open
+            .map((t) => ({ story: describe(t.id)!, waitingOn: list(graph.blockedBy.get(t.id) ?? []).filter((b) => !b.done) }))
+            .filter((x) => x.waitingOn.length > 0);
+          const blockers = open
+            .map((t) => ({
+              story: describe(t.id)!,
+              blocksDirectly: Array.from(graph.blocks.get(t.id) ?? []).filter((id) => openIds.has(id)).length,
+              blocksInTotal: Array.from(downstream(graph, t.id).keys()).filter((id) => openIds.has(id)).length,
+            }))
+            .filter((x) => x.blocksDirectly > 0)
+            .sort((a, b) => b.blocksInTotal - a.blocksInTotal);
+          const chain = longestChains(context.dependencies, (id) => openIds.has(id)).longest;
+          return {
+            recordedLinks: context.dependencies.length,
+            blockedStories: blocked,
+            topBlockers: blockers.slice(0, 5),
+            overdueBlockers: blockers.filter((b) => b.story.overdue),
+            longestOpenChain: chain.length >= 2 ? list(chain) : [],
+          };
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to read dependencies" };
+        }
+      },
+    }),
+
+    explainChangeImpact: tool({
+      description: `Work out what a change to a story would do BEFORE anyone makes it: workload before/after for the people involved (reassignment), and deadline effects (due date or status). Read-only.
+Use it for "what happens if I move X to Ben", "can we pull the deadline of X to Friday", "what if X is done". Say which effects are calculated and which are estimates, and that dependencies are not tracked. If the user then wants the change, call proposeTaskUpdate.`,
+      inputSchema: z.object({
+        taskId: z.string(),
+        assigneeId: z.string().optional(),
+        dueDate: z.string().optional().describe("YYYY-MM-DD"),
+        estimate: z.number().int().min(1).max(13).optional().describe("New estimate in points."),
+        status: z.enum(TaskStatus).optional(),
+      }),
+      execute: async ({ taskId, estimate, ...rest }) => {
+        const change = { ...rest, ...(estimate !== undefined ? { weight: estimate } : {}) };
+        try {
+          const task = (await databases.getDocument(DATABASE_ID, TASKS_ID, taskId).catch(() => null)) as unknown as (AITask & { workspaceId: string; $createdAt: string; $updatedAt: string }) | null;
+          if (!task) return { error: "Story not found." };
+          const { hidden } = await checkWorkspaceAccess(task.workspaceId);
+          if (hidden.has(task.projectId)) return { error: "Story not found." };
+          const context = await loadInsightContext(databases, task.workspaceId, { withHistory: false, hiddenProjectIds: hidden });
+          if (change.assigneeId && !context.memberNames.has(change.assigneeId)) {
+            return { error: "That assignee is not a member of this workspace." };
+          }
+          const due = change.dueDate ? toDateKey(change.dueDate) : undefined;
+          if (change.dueDate && !due) return { error: "The due date is not a valid YYYY-MM-DD date." };
+          const impact = explainChangeImpact({
+            task: toInsightTask(task as unknown as Task),
+            change: { ...change, ...(due ? { dueDate: dateKeyToStorage(due) } : {}) },
+            workspaceTasks: context.tasks,
+            memberNames: context.memberNames,
+            dependencies: context.dependencies,
+            timeZone,
+          });
+          return impact;
+        } catch (error: unknown) {
+          return { error: error instanceof Error ? error.message : "Unable to work out the impact" };
+        }
+      },
     }),
   };
 };

@@ -9,6 +9,9 @@ import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeftIcon, CopyIcon, ImageIcon } from "lucide-react";
 
+import { checkImageFile } from "@/lib/image-upload";
+import { imageFieldForSubmit } from "@/lib/image-field";
+import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -34,9 +37,15 @@ import { useResetInviteCode } from "../api/use-reset-invite-code";
 interface EditWorkspaceFormProps {
   onCancel?: () => void;
   initialValues: Workspace;
+  /** BUG-21: false for MEMBERs, who see the settings read-only. */
+  canManage?: boolean;
+  /** Can see and reset the invite link (workspace.members.invite). */
+  canInvite?: boolean;
+  /** Can delete the workspace (workspace.delete: owners only). */
+  canDelete?: boolean;
 };
 
-export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceFormProps) => {
+export const EditWorkspaceForm = ({ onCancel, initialValues, canManage = true, canInvite = canManage, canDelete = canManage }: EditWorkspaceFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateWorkspace();
   const { 
@@ -97,7 +106,7 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
   const onSubmit = (values: z.infer<typeof updateWorkspaceSchema>) => {
     const finalValues = {
       ...values,
-      image: values.image instanceof File ? values.image : "",
+      image: imageFieldForSubmit(values.image, initialValues.imageUrl),
     };
 
     mutate({
@@ -109,6 +118,12 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const problem = checkImageFile(file);
+      if (problem) {
+        toast.error(problem);
+        e.target.value = "";
+        return;
+      }
       form.setValue("image", file);
     }
   };
@@ -138,9 +153,14 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
           <DottedSeparator />
         </div>
         <CardContent className="p-7">
+          {!canManage && (
+            <p className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">
+              Only workspace admins can change these settings.
+            </p>
+          )}
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)}>
-              <div className="flex flex-col gap-y-4">
+              <fieldset disabled={!canManage} className="flex flex-col gap-y-4">
                 <FormField
                   control={form.control}
                   name="name"
@@ -188,12 +208,12 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
                         <div className="flex flex-col">
                           <p className="text-sm">Workspace Icon</p>
                           <p className="text-sm text-muted-foreground">
-                            JPG, PNG, SVG or JPEG, max 1mb
+                            PNG, JPEG, GIF or WebP, max 1 MB
                           </p>
                           <input
                             className="hidden"
                             type="file"
-                            accept=".jpg, .png, .jpeg, .svg"
+                            accept={IMAGE_ACCEPT}
                             ref={inputRef}
                             onChange={handleImageChange}
                             disabled={isPending}
@@ -231,9 +251,9 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
                     </div>
                   )}
                 />
-              </div>
-              <DottedSeparator className="py-7" />
-              <div className="flex items-center justify-between">
+              </fieldset>
+              <DottedSeparator className={cn("py-7", !canManage && "hidden")} />
+              <div className={cn("flex items-center justify-between", !canManage && "hidden")}>
                 <Button
                   type="button"
                   size="lg"
@@ -257,7 +277,8 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
         </CardContent>
       </Card>
 
-      <Card className="w-ful h-full border-none shadow-none">
+      {canInvite && (
+      <Card className="w-full h-full border-none shadow-none">
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Invite Members</h3>
@@ -266,32 +287,38 @@ export const EditWorkspaceForm = ({ onCancel, initialValues }: EditWorkspaceForm
            </p>
            <div className="mt-4">
              <div className="flex items-center gap-x-2">
-              <Input disabled value={fullInviteLink} />
+              <Input disabled value={fullInviteLink} aria-label="Invite link" />
               <Button
                 onClick={handleCopyInviteLink}
                 variant="secondary"
                 className="size-12"
+                aria-label="Copy invite link"
               >
-                <CopyIcon className="size-5" />
+                <CopyIcon className="size-5" aria-hidden />
               </Button>
              </div>
            </div>
-           <DottedSeparator className="py-7" />
-           <Button
-            className="mt-6 w-fit ml-auto"
-            size="sm"
-            variant="destructive"
-            type="button"
-            disabled={isPending || isResettingInviteCode}
-            onClick={handleResetInviteCode}
-           >
-            Reset invite link
-           </Button>
+           {canManage && (
+             <>
+               <DottedSeparator className="py-7" />
+               <Button
+                className="mt-6 w-fit ml-auto"
+                size="sm"
+                variant="destructive"
+                type="button"
+                disabled={isPending || isResettingInviteCode}
+                onClick={handleResetInviteCode}
+               >
+                Reset invite link
+               </Button>
+             </>
+           )}
           </div>
         </CardContent>
       </Card>
+      )}
 
-      <Card className="w-ful h-full border-none shadow-none">
+      <Card className={cn("w-full h-full border-none shadow-none", !canDelete && "hidden")}>
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Danger Zone</h3>

@@ -1,0 +1,213 @@
+/*
+ * Sweet Shop: an old-fashioned sweet-shop counter, playful but tidy.
+ * Light only. Palette and contrast checks: docs/themes-plan.md §3.
+ * Fonts: Fraunces (headings), DM Sans (body), Gochi Hand (small handwritten asides only).
+ */
+
+:root[data-theme="sweet-shop"],
+[data-theme-scope="sweet-shop"] {
+  --background: 35.3 100% 96.7%;       /* #FFF8EE */
+  --foreground: 346 68.2% 17.3%;       /* #4A0E1C */
+  --card: 0 0% 100%;                   /* #FFFFFF */
+  --card-foreground: 346 68.2% 17.3%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 346 68.2% 17.3%;
+  --primary: 350.8 71.2% 44.9%;        /* #C4213A, white text 5.79:1 */
+  --primary-foreground: 0 0% 100%;
+  --primary-hover: 350.6 72.3% 38.2%;  /* #A81B31 */
+  --secondary: 28.9 100% 94.7%;        /* #FFF1E4 */
+  --secondary-foreground: 346 68.2% 17.3%;
+  --muted: 345 100% 96.9%;             /* #FFEFF3 */
+  --muted-foreground: 346.9 30.2% 41.6%; /* #8A4A58, 5.48:1 or better on every surface */
+  --accent: 344.4 100% 94.7%;          /* #FFE4EB */
+  --accent-foreground: 346 68.2% 17.3%;
+  --destructive: 356.3 67.4% 42.2%;    /* #B4232C */
+  --destructive-foreground: 0 0% 100%;
+  --border: 345.5 69% 83.5%;           /* #F2B8C6 */
+  --input: 346.6 33.9% 56.1%;          /* #B5697A, 3.78:1 on the page */
+  --ring: 240 60% 59.8%;               /* #5B5BD6 */
+  --radius: 0.75rem;
+  --chart-1: 350.8 71.2% 44.9%;
+  --chart-2: 240 60% 59.8%;
+  --chart-3: 40 75.6% 50.2%;
+  --chart-4: 151.1 46.2% 33.5%;
+  --chart-5: 345.5 82% 78.2%;
+
+  --sidebar: 345.4 100% 92%;           /* #FFD6E0 */
+  --sidebar-foreground: 346 68.2% 17.3%;
+  --sidebar-muted: 346.9 30.2% 41.6%;  /* 4.98:1 on the sidebar */
+  --sidebar-ring: 240 60% 59.8%;       /* 4.08:1 on the sidebar */
+
+  --badge-urgent-bg: #FFD9D6; --badge-urgent-fg: #A3152B;
+  --badge-high-bg: #FFE1C7;   --badge-high-fg: #8A3F0A;
+  --badge-medium-bg: #FFF0B8; --badge-medium-fg: #6E5200;
+  --badge-low-bg: #DDE0FF;    --badge-low-fg: #3D3FA0;
+
+  --status-backlog: #5B5BD6;  --status-backlog-bg: #DDE0FF;  --status-backlog-fg: #3D3FA0;
+  --status-todo: #C4213A;     --status-todo-bg: #FFD9D6;     --status-todo-fg: #A3152B;
+  --status-progress: #A06D00; --status-progress-bg: #FFF0B8; --status-progress-fg: #6E5200;
+  --status-review: #C2570C;   --status-review-bg: #FFE1C7;   --status-review-fg: #8A3F0A;
+  --status-done: #2E7D57;     --status-done-bg: #D5F0E3;     --status-done-fg: #1F5E40;
+
+  --due-soon: #A3152B;
+  --due-week: #8A3F0A;
+  --due-fortnight: #6E5200;
+  --separator: #E9A3B6;
+  --chart-workload: #C4213A;
+  --chart-threshold: #A3152B;  /* the caption calls it the "dashed red line" */
+
+  --font-heading: var(--font-sweet-heading), Georgia, serif;
+  --font-body: var(--font-sweet-body), ui-sans-serif, system-ui, sans-serif;
+  --font-accent: var(--font-sweet-accent), cursive;
+  /* Picker previews use a system serif, so opening the picker downloads no theme fonts. */
+  --preview-heading: Georgia, "Times New Roman", serif;
+  --preview-body: ui-sans-serif, system-ui, sans-serif;
+
+  /* Motion: a small, soft bounce. */
+  --ease-press: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-lift: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-enter: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+:root[data-theme="sweet-shop"] {
+  /* Win over next-themes' inline color-scheme when Dark is saved. */
+  color-scheme: light !important;
+}
+
+/* ---------- Type ---------- */
+:root[data-theme="sweet-shop"] :is(h1, h2, h3, .text-lg.font-semibold, .text-xl.font-semibold, .text-2xl, .text-3xl) {
+  font-variation-settings: "SOFT" 100;
+  letter-spacing: -0.01em;
+}
+:root[data-theme="sweet-shop"] [data-page-header] h1 {
+  font-weight: 600;
+}
+
+/* ---------- Paper: a faint pink grid ---------- */
+:root[data-theme="sweet-shop"]:not([data-decor="off"]) :is(body, [data-auth-shell]) {
+  background-image:
+    linear-gradient(rgb(242 184 198 / 0.3) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(242 184 198 / 0.3) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+:root[data-theme="sweet-shop"][data-decor="minimal"] :is(body, [data-auth-shell]) {
+  background-image:
+    linear-gradient(rgb(242 184 198 / 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(242 184 198 / 0.16) 1px, transparent 1px);
+}
+:root[data-theme="sweet-shop"] [data-auth-shell] {
+  background-color: hsl(var(--background));
+}
+
+/* ---------- Page header: a pink awning with a scalloped edge ---------- */
+:root[data-theme="sweet-shop"] [data-page-header] {
+  position: relative;
+  background-color: hsl(var(--sidebar));
+  padding-bottom: 0.75rem;
+}
+:root[data-theme="sweet-shop"] [data-page-header]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+  pointer-events: none;
+  background: radial-gradient(circle at 11px 0, hsl(var(--sidebar)) 10.5px, transparent 11px) 0 0 / 22px 10px repeat-x;
+}
+
+/* ---------- Buttons: pills ---------- */
+:root[data-theme="sweet-shop"] :is(button, a)[data-variant],
+:root[data-theme="sweet-shop"] [role="tab"],
+:root[data-theme="sweet-shop"] [data-priority],
+:root[data-theme="sweet-shop"] [data-count] {
+  border-radius: 999px;
+}
+:root[data-theme="sweet-shop"] :is(button, a)[data-variant="primary"] {
+  box-shadow: 0 2px 0 hsl(var(--primary-hover));
+}
+
+/* ---------- Sidebar: the active item is a wrapped sweet ---------- */
+:root[data-theme="sweet-shop"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active]) {
+  background-color: hsl(var(--card));
+  color: hsl(var(--primary));
+  box-shadow: 0 2px 0 hsl(var(--border));
+}
+:root[data-theme="sweet-shop"] [data-sidebar] nav a[aria-current="page"],
+:root[data-theme="sweet-shop"] [data-sidebar] a[aria-current="page"] > [data-active] {
+  position: relative;
+  margin-inline: 12px;
+  border-radius: 12px;
+}
+:root[data-theme="sweet-shop"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::before,
+:root[data-theme="sweet-shop"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 30px;
+  margin-top: -15px;
+  background: center / contain no-repeat;
+  pointer-events: none;
+}
+/* Two twists, drawn separately (not mirrored). */
+:root[data-theme="sweet-shop"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::before {
+  left: -12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 30'%3E%3Cpath d='M13.6 11.2L3.4 2.6l1.5 5.9-3.9 2.9 3.6 3.7-3.7 3.9 3.8 3.1-1.6 6 10.5-8.4z' fill='%23F59AB0' stroke='%234A0E1C' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="sweet-shop"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::after {
+  right: -12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 30'%3E%3Cpath d='M.5 10.8l10.4-8.6-1.7 6.2 4.1 2.7-3.8 3.9 3.6 3.6-3.9 3.4 1.9 5.8L.4 19.6z' fill='%23F59AB0' stroke='%234A0E1C' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="sweet-shop"][data-decor="off"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::before,
+:root[data-theme="sweet-shop"][data-decor="off"] [data-sidebar] :is(nav a[aria-current="page"], a[aria-current="page"] > [data-active])::after {
+  content: none;
+}
+
+/* ---------- Cards and the Kanban board ---------- */
+:root[data-theme="sweet-shop"] [data-story-card] {
+  border: 1.5px solid hsl(var(--border));
+  border-radius: 14px;
+  box-shadow: 0 2px 0 hsl(var(--border));
+}
+:root[data-theme="sweet-shop"] [data-story-card]:hover {
+  box-shadow: 0 4px 0 hsl(var(--border));
+}
+:root[data-theme="sweet-shop"] [data-kanban-column] {
+  border-radius: 18px;
+  border: 1.5px dashed hsl(var(--border));
+}
+:root[data-theme="sweet-shop"] :is(.rounded-xl.border.bg-card, [role="dialog"]) {
+  box-shadow: 0 3px 0 hsl(var(--border));
+}
+
+/* ---------- Calendar: today is circled by hand ---------- */
+:root[data-theme="sweet-shop"] .rbc-date-cell.rbc-now .rbc-button-link {
+  position: relative;
+  font-weight: 700;
+}
+:root[data-theme="sweet-shop"]:not([data-decor="off"]) .rbc-date-cell.rbc-now .rbc-button-link::after {
+  content: "";
+  position: absolute;
+  inset: -8px -11px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 34'%3E%3Cpath d='M33 4.6C16.4 2.4 3.2 8.6 4.1 17.8c.9 8.4 14.6 12.6 28.6 11.4 14.4-1.2 24.6-6.8 23.2-14.6C54.6 7.2 41.4 2.6 21.4 6' fill='none' stroke='%235B5BD6' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+/* ---------- Handwritten asides (decorative only, never data or controls) ---------- */
+:root[data-theme="sweet-shop"] .jm-aside {
+  font-family: var(--font-accent);
+  font-size: 1.05rem;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---------- Picker miniature ---------- */
+[data-theme-scope="sweet-shop"].jm-mini {
+  background-image:
+    linear-gradient(rgb(242 184 198 / 0.35) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(242 184 198 / 0.35) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+[data-theme-scope="sweet-shop"] .jm-mini-button { border-radius: 999px; box-shadow: 0 1px 0 hsl(var(--primary-hover)); }
+[data-theme-scope="sweet-shop"] .jm-mini-card { border-radius: 6px; box-shadow: 0 1px 0 hsl(var(--border)); }
+[data-theme-scope="sweet-shop"] .jm-mini-nav-active { border-radius: 999px; }

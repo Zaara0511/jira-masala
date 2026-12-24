@@ -39,8 +39,22 @@
   @apply p-2
 }
 
+/* BUG-30: highlight today. */
 .rbc-today {
-  background: inherit;
+  @apply bg-blue-50;
+}
+
+.rbc-date-cell.rbc-now .rbc-button-link {
+  @apply font-semibold text-blue-700;
+}
+
+/* BUG-12: the "+N more" link and the day popup. */
+.rbc-show-more {
+  @apply text-xs font-medium text-blue-700 px-2 bg-transparent;
+}
+
+.rbc-overlay {
+  @apply rounded-md border bg-white p-2 shadow-lg max-h-80 overflow-y-auto z-50;
 }
 
 .rbc-off-range-bg {

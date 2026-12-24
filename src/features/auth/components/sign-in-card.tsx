@@ -21,6 +21,7 @@ import {
   Form,
   FormControl,
   FormField,
+  FormLabel,
   FormItem,
   FormMessage,
 } from "@/components/ui/form";
@@ -31,7 +32,14 @@ import { useLogin } from "../api/use-login";
 import { useState } from "react";
 import { toast } from "sonner";
 
-export const SignInCard = () => {
+interface SignInCardProps {
+  /** Set when the OAuth callback could not create a session. */
+  oauthError?: boolean;
+  /** Validated page to return to after signing in. */
+  next?: string;
+}
+
+export const SignInCard = ({ oauthError = false, next }: SignInCardProps) => {
   const { mutate, isPending } = useLogin();
   const [providerLoading, setProviderLoading] = useState<"google" | "github" | null>(null);
 
@@ -51,9 +59,9 @@ export const SignInCard = () => {
     setProviderLoading(provider);
     try {
       if (provider === "google") {
-        await signUpWithGoogle();
+        await signUpWithGoogle(next);
       } else {
-        await signUpWithGithub();
+        await signUpWithGithub(next);
       }
     } catch {
       toast.error(`Unable to sign in with ${provider === "google" ? "Google" : "GitHub"}. Please try again.`);
@@ -72,6 +80,11 @@ export const SignInCard = () => {
         <DottedSeparator  />
       </div>
       <CardContent className="p-7">
+        {oauthError && (
+          <p role="alert" className="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            Sign-in with Google or GitHub did not complete. Please try again.
+          </p>
+        )}
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
@@ -79,10 +92,12 @@ export const SignInCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Email</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
                       type="email"
+                      autoComplete="email"
                       placeholder="Enter email address"
                     />
                   </FormControl>
@@ -95,10 +110,12 @@ export const SignInCard = () => {
               control={form.control}
               render={({ field }) => (
                 <FormItem>
+                  <FormLabel className="sr-only">Password</FormLabel>
                   <FormControl>
                     <Input
                       {...field}
                       type="password"
+                      autoComplete="current-password"
                       placeholder="Enter password"
                     />
                   </FormControl>
@@ -107,7 +124,7 @@ export const SignInCard = () => {
               )}
             />
             <Button disabled={isPending || providerLoading !== null} size="lg" className="w-full">
-              Login
+              {isPending ? "Signing in…" : "Login"}
             </Button>
           </form>
         </Form>
@@ -134,7 +151,7 @@ export const SignInCard = () => {
           className="w-full"
         >
           <FaGithub className="mr-2 size-5" />
-          {providerLoading === "github" ? "Signing in with Github..." : "Login with Github"}
+          {providerLoading === "github" ? "Signing in with GitHub..." : "Login with GitHub"}
         </Button>
       </CardContent>
       <div className="px-7">

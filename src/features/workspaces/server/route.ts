@@ -4,15 +4,22 @@ import { ID, Query } from "node-appwrite";
 import { zValidator } from "@hono/zod-validator";
 import { createActivity } from "@/features/activities/server/service";
 import { EventCategory, EventAction } from "@/features/activities/types";
-import { endOfMonth, startOfMonth, subMonths } from "date-fns";
 
-import { MemberRole } from "@/features/members/types";
-import { TaskStatus } from "@/features/tasks/types";
+import { Member, MemberRole } from "@/features/members/types";
+import type { Task } from "@/features/tasks/types";
+import { computeTaskAnalytics } from "@/lib/analytics";
+import { getRequestTimeZone } from "@/lib/server/timezone";
 import { getMember } from "@/features/members/utils";
 
-import { generateInviteCode } from "@/lib/utils";
+import { generateInviteCode, inviteCodeMatches, withInviteCodeFor } from "@/lib/server/invite-code";
 import { sessionMiddleware } from "@/lib/session-middleware";
-import { DATABASE_ID, IMAGES_BUCKET_ID, MEMBERS_ID, TASKS_ID, WORKSPACES_ID } from "@/config";
+import { hiddenProjectIds, loadAccess, requireWorkspacePermission } from "@/lib/server/authz";
+import { WorkspacePermission } from "@/lib/rbac";
+import { deleteWorkspaceCascade } from "@/lib/server/cascade";
+import { getDocumentOrNull, getDocumentsByIds, listAllDocuments } from "@/lib/server/documents";
+import { badRequest, notFound } from "@/lib/server/errors";
+import { resolveImageField } from "@/lib/server/uploads";
+import { DATABASE_ID, MEMBERS_ID, TASKS_ID, WORKSPACES_ID } from "@/config";
 
 import { Workspace } from "../types";
 import { createWorkspaceSchema, updateWorkspaceSchema } from "../schemas";
@@ -22,28 +29,23 @@ const app = new Hono()
     const user = c.get("user");
     const databases = c.get("databases");
 
-    const members = await databases.listDocuments(
-      DATABASE_ID,
-      MEMBERS_ID,
-      [Query.equal("userId", user.$id)]
-    );
+    const members = await listAllDocuments<Member>(databases, MEMBERS_ID, [
+      Query.equal("userId", user.$id),
+    ]);
 
-    if (members.total === 0) {
-      return c.json({ data: { documents: [], total: 0 } });
+    if (members.length === 0) {
+      return c.json({ data: { documents: [] as Workspace[], total: 0 } });
     }
 
-    const workspaceIds = members.documents.map((member) => member.workspaceId);
+    // G6: the invite code only for members who can invite.
+    const memberByWorkspace = new Map(members.map((m) => [m.workspaceId, m]));
+    const workspaces = (
+      await getDocumentsByIds<Workspace>(databases, WORKSPACES_ID, members.map((m) => m.workspaceId))
+    )
+      .sort((a, b) => b.$createdAt.localeCompare(a.$createdAt))
+      .map((w) => withInviteCodeFor(w, memberByWorkspace.get(w.$id)));
 
-    const workspaces = await databases.listDocuments(
-      DATABASE_ID,
-      WORKSPACES_ID,
-      [
-        Query.orderDesc("$createdAt"),
-        Query.contains("$id", workspaceIds)
-      ],
-    );
-
-    return c.json({ data: workspaces });
+    return c.json({ data: { documents: workspaces, total: workspaces.length } });
   })
   .get(
     "/:workspaceId",
@@ -53,37 +55,36 @@ const app = new Hono()
       const databases = c.get("databases");
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.VIEW);
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const workspace = access.workspace;
+      if (!workspace) throw notFound("Workspace not found");
 
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
-
-      return c.json({ data: workspace });
+      // The invite code is only for people who may invite.
+      const data = access.can(WorkspacePermission.INVITE_MEMBERS) ? workspace : { ...workspace, inviteCode: "" };
+      return c.json({ data });
     }
   )
   .get(
     "/:workspaceId/info",
     sessionMiddleware,
+    zValidator("query", z.object({ inviteCode: z.string().optional() })),
     async (c) => {
       const databases = c.get("databases");
+      const user = c.get("user");
       const { workspaceId } = c.req.param();
+      const { inviteCode } = c.req.valid("query");
 
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      if (!workspace) throw notFound("Workspace not found");
+
+      // Only members, or someone holding the current invite link, may see
+      // a workspace's name: an ID alone reveals nothing (no IDOR).
+      const isMember = !!(await getMember({ databases, workspaceId, userId: user.$id }));
+      if (!isMember && !inviteCodeMatches(workspace.inviteCode, inviteCode)) {
+        throw notFound("Workspace not found");
+      }
 
       return c.json({
         data: {
@@ -96,8 +97,10 @@ const app = new Hono()
   )
   .post(
     "/",
-    zValidator("form", createWorkspaceSchema),
+    // BUG-33: authenticate before validating, so signed-out callers get a
+    // 401 and never see the request schema.
     sessionMiddleware,
+    zValidator("form", createWorkspaceSchema),
     async (c) => {
       const databases = c.get("databases");
       const storage = c.get("storage");
@@ -105,26 +108,17 @@ const app = new Hono()
 
       const { name, image } = c.req.valid("form");
 
-      let uploadedImageUrl: string | undefined;
+      // BUG-16: validated, re-typed upload or a URL from our own bucket only.
+      const imageUrl = await resolveImageField(storage, image);
 
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      }
-
-      const workspace = await databases.createDocument(
+      const workspace = await databases.createDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         ID.unique(),
         {
           name,
           userId: user.$id,
-          imageUrl: uploadedImageUrl,
+          imageUrl: imageUrl || undefined,
           inviteCode: generateInviteCode(6),
         },
       );
@@ -169,38 +163,21 @@ const app = new Hono()
       const { workspaceId } = c.req.param();
       const { name, image } = c.req.valid("form");
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.EDIT_SETTINGS, "Only workspace admins can edit workspace settings");
 
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
+      const imageUrl = await resolveImageField(storage, image, access.workspace?.imageUrl);
 
-      let uploadedImageUrl: string | undefined;
+      const update: Record<string, unknown> = {};
+      if (name !== undefined) update.name = name;
+      if (imageUrl !== undefined) update.imageUrl = imageUrl;
+      if (Object.keys(update).length === 0) throw badRequest("No changes were provided");
 
-      if (image instanceof File) {
-        const file = await storage.createFile(
-          IMAGES_BUCKET_ID,
-          ID.unique(),
-          image,
-        );
-
-        uploadedImageUrl = `${process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT}/storage/buckets/${IMAGES_BUCKET_ID}/files/${file.$id}/view?project=${process.env.NEXT_PUBLIC_APPWRITE_PROJECT}`;
-      } else {
-        uploadedImageUrl = image;
-      }
-
-      const workspace = await databases.updateDocument(
+      const workspace = await databases.updateDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         workspaceId,
-        {
-          name,
-          imageUrl: uploadedImageUrl
-        }
+        update,
       );
 
       await createActivity({
@@ -225,39 +202,25 @@ const app = new Hono()
     sessionMiddleware,
     async (c) => {
       const databases = c.get("databases");
+      const storage = c.get("storage");
       const user = c.get("user");
 
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.DELETE, "Only the workspace owner can delete the workspace");
+      const member = access.member;
+
+      // May be null when a previous attempt failed after deleting the
+      // workspace document; the cascade then just finishes the cleanup.
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+
+      // BUG-02: delete everything that belongs to the workspace. No activity
+      // entry is written afterwards, as it would be orphaned immediately.
+      await deleteWorkspaceCascade(databases, storage, {
         workspaceId,
-        userId: user.$id,
-      });
-
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      // TODO: Delete members, projects, and tasks
-
-      await databases.deleteDocument(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId,
-      );
-
-      await createActivity({
-        databases,
-        workspaceId,
-        userId: user.$id,
-        userName: user.name,
-        userEmail: user.email,
-        eventCategory: EventCategory.WORKSPACES,
-        action: EventAction.DELETED,
-        entityType: "workspace",
-        entityId: workspaceId,
-        description: "Workspace deleted"
+        adminMemberId: member.$id,
+        imageUrl: workspace?.imageUrl,
       });
 
       return c.json({ data: { $id: workspaceId } });
@@ -272,17 +235,10 @@ const app = new Hono()
 
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      requireWorkspacePermission(access, WorkspacePermission.INVITE_MEMBERS, "Only workspace admins can reset the invite link");
 
-      if (!member || member.role !== MemberRole.ADMIN) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const workspace = await databases.updateDocument(
+      const workspace = await databases.updateDocument<Workspace>(
         DATABASE_ID,
         WORKSPACES_ID,
         workspaceId,
@@ -310,13 +266,16 @@ const app = new Hono()
   .post(
     "/:workspaceId/join",
     sessionMiddleware,
-    zValidator("json", z.object({ code: z.string() })),
+    zValidator("json", z.object({ code: z.string().min(1) })),
     async (c) => {
       const { workspaceId } = c.req.param();
       const { code } = c.req.valid("json");
 
       const databases = c.get("databases");
       const user = c.get("user");
+
+      const workspace = await getDocumentOrNull<Workspace>(databases, WORKSPACES_ID, workspaceId);
+      if (!workspace) throw notFound("Workspace not found");
 
       const member = await getMember({
         databases,
@@ -328,13 +287,7 @@ const app = new Hono()
         return c.json({ error: "Already a member" }, 400);
       }
 
-      const workspace = await databases.getDocument<Workspace>(
-        DATABASE_ID,
-        WORKSPACES_ID,
-        workspaceId
-      );
-
-      if (workspace.inviteCode !== code) {
+      if (!inviteCodeMatches(workspace.inviteCode, code)) {
         return c.json({ error: "Invalid invite code" }, 400);
       }
 
@@ -362,7 +315,8 @@ const app = new Hono()
         description: "Joined workspace via invite"
       });
 
-      return c.json({ data: workspace });
+      // G6: a new member cannot invite, so the code is not returned.
+      return c.json({ data: { ...workspace, inviteCode: "" } });
     }
   )
   .get(
@@ -373,164 +327,18 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId } = c.req.param();
 
-      const member = await getMember({
-        databases,
-        workspaceId,
-        userId: user.$id,
-      });
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      const member = access.member;
 
-      if (!member) {
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-
-      const now = new Date();
-      const thisMonthStart = startOfMonth(now);
-      const thisMonthEnd = endOfMonth(now);
-      const lastMonthStart = startOfMonth(subMonths(now, 1));
-      const lastMonthEnd = endOfMonth(subMonths(now, 1));
-
-      const thisMonthTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const taskCount = thisMonthTasks.total;
-      const taskDifference = taskCount - lastMonthTasks.total;
-
-      const thisMonthAssignedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.equal("assigneeId", member.$id),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthAssignedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.equal("assigneeId", member.$id),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const assignedTaskCount = thisMonthAssignedTasks.total;
-      const assignedTaskDifference =
-        assignedTaskCount - lastMonthAssignedTasks.total;
-
-      const thisMonthIncompleteTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthIncompleteTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const incompleteTaskCount = thisMonthIncompleteTasks.total;
-      const incompleteTaskDifference =
-        incompleteTaskCount - lastMonthIncompleteTasks.total;
-
-      const thisMonthCompletedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.equal("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthCompletedTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.equal("status", TaskStatus.DONE),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const completedTaskCount = thisMonthCompletedTasks.total;
-      const completedTaskDifference =
-        completedTaskCount - lastMonthCompletedTasks.total;
-
-      const thisMonthOverdueTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.lessThan("dueDate", now.toISOString()),
-          Query.greaterThanEqual("$createdAt", thisMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", thisMonthEnd.toISOString())
-        ]
-      );
-
-      const lastMonthOverdueTasks = await databases.listDocuments(
-        DATABASE_ID,
-        TASKS_ID,
-        [
-          Query.equal("workspaceId", workspaceId),
-          Query.notEqual("status", TaskStatus.DONE),
-          Query.lessThan("dueDate", now.toISOString()),
-          Query.greaterThanEqual("$createdAt", lastMonthStart.toISOString()),
-          Query.lessThanEqual("$createdAt", lastMonthEnd.toISOString())
-        ]
-      );
-
-      const overdueTaskCount = thisMonthOverdueTasks.total;
-      const overdueTaskDifference =
-        overdueTaskCount - lastMonthOverdueTasks.total;
+      // BUG-07: all-time counts (the cards are labelled "Total …").
+      // Stories in private projects the caller cannot see are not counted.
+      const hidden = await hiddenProjectIds(databases, access);
+      const tasks = (await listAllDocuments<Task>(databases, TASKS_ID, [
+        Query.equal("workspaceId", workspaceId),
+      ])).filter((t) => !hidden.has(t.projectId));
 
       return c.json({
-        data: {
-          taskCount,
-          taskDifference,
-          assignedTaskCount,
-          assignedTaskDifference,
-          completedTaskCount,
-          completedTaskDifference,
-          incompleteTaskCount,
-          incompleteTaskDifference,
-          overdueTaskCount,
-          overdueTaskDifference,
-        },
+        data: computeTaskAnalytics(tasks, member.$id, { timeZone: getRequestTimeZone(c) }),
       });
     }
   )

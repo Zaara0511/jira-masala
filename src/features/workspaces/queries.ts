@@ -1,12 +1,14 @@
 import { Query } from "node-appwrite";
 
-import { createSessionClient } from "@/lib/appwrite";
+import { createAdminClient, createSessionClient } from "@/lib/appwrite";
 import { DATABASE_ID, MEMBERS_ID, WORKSPACES_ID } from "@/config";
+import { withInviteCodeFor } from "@/lib/server/invite-code";
 
 export const getWorkspaces = async () => {
-  const { databases, account } = await createSessionClient();
-
+  // The session identifies the user; data is read with the server key (F2).
+  const { account } = await createSessionClient();
   const user = await account.get();
+  const { databases } = await createAdminClient();
 
   const members = await databases.listDocuments(
     DATABASE_ID,
@@ -29,5 +31,10 @@ export const getWorkspaces = async () => {
     ],
   );
 
-  return workspaces;
+  // G6: server-rendered data never carries invite codes for members who cannot invite.
+  const memberByWorkspace = new Map(members.documents.map((m) => [m.workspaceId as string, m as unknown as { role?: string; userId: string }]));
+  return {
+    ...workspaces,
+    documents: workspaces.documents.map((w) => withInviteCodeFor(w as typeof w & { inviteCode?: string; userId?: string }, memberByWorkspace.get(w.$id))),
+  };
 };

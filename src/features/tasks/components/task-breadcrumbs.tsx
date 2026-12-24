@@ -8,12 +8,13 @@ import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
+import { STORY_DELETE_MESSAGE } from "./task-actions";
 
 import { Task } from "../types";
 import { useDeleteTask } from "../api/use-delete-task";
 
 interface TaskBreadcrumbsProps {
-  project: Project;
+  project: Project | null;
   task: Task;
 };
 
@@ -26,8 +27,8 @@ export const TaskBreadcrumbs = ({
 
   const { mutate, isPending } = useDeleteTask();
   const [ConfirmDialog, confirm] = useConfirm(
-    "Delete story",
-    "This action cannot be undone.",
+    `Delete "${task.name}"?`,
+    STORY_DELETE_MESSAGE,
     "destructive"
   );
 
@@ -43,20 +44,26 @@ export const TaskBreadcrumbs = ({
   };
 
   return (
-    <div className="flex items-center gap-x-2">
+    <div className="flex items-center gap-x-2 min-w-0">
       <ConfirmDialog />
-      <ProjectAvatar
-        name={project.name}
-        image={project.imageUrl}
-        className="size-6 lg:size-8"
-      />
-      <Link href={`/workspaces/${workspaceId}/projects/${project.$id}`}>
-        <p className="text-sm lg:text-lg font-semibold text-muted-foreground hover:opacity-75 transition">
-          {project.name}
-        </p>
-      </Link>
+      {project ? (
+        <>
+          <ProjectAvatar
+            name={project.name}
+            image={project.imageUrl}
+            className="size-6 lg:size-8"
+          />
+          <Link href={`/workspaces/${workspaceId}/projects/${project.$id}`}>
+            <p className="text-sm lg:text-lg font-semibold text-muted-foreground hover:opacity-75 transition truncate max-w-[240px]" title={project.name}>
+              {project.name}
+            </p>
+          </Link>
+        </>
+      ) : (
+        <p className="text-sm lg:text-lg font-semibold text-muted-foreground">No project</p>
+      )}
       <ChevronRightIcon className="size-4 lg:size-5 text-muted-foreground" />
-      <p className="text-sm lg:text-lg font-semibold">
+      <p className="text-sm lg:text-lg font-semibold truncate min-w-0" title={task.name}>
         {task.name}
       </p>
       <Button
@@ -65,6 +72,7 @@ export const TaskBreadcrumbs = ({
         className="ml-auto"
         variant="destructive"
         size="sm"
+        aria-label="Delete story"
       >
         <TrashIcon className="size-4 lg:mr-2" />
         <span className="hidden lg:block">Delete Story</span>

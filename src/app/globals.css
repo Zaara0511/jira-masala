@@ -13,7 +13,9 @@ body {
 }
 
 @layer base {
-  :root {
+  /* [data-theme-scope="original"] lets the theme picker preview Original. */
+  :root,
+  [data-theme-scope="original"] {
     --background: 0 0% 100%;
     --foreground: 0 0% 3.9%;
     --card: 0 0% 100%;
@@ -40,7 +42,9 @@ body {
     --chart-5: 27 87% 67%;
     --radius: 0.5rem;
   }
-  .dark {
+  /* Original's dark palette. Never applies under an artistic theme, even when
+     Dark is saved (each theme sets its own variables). */
+  .dark:where(:not([data-theme]), [data-theme="original"]) {
     --background: 0 0% 3.9%;
     --foreground: 0 0% 98%;
     --card: 0 0% 3.9%;

@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
 type ResponseType = InferResponseType<typeof client.api.workspaces[":workspaceId"]["join"]["$post"], 200>;
 type RequestType = InferRequestType<typeof client.api.workspaces[":workspaceId"]["join"]["$post"]>;
@@ -19,7 +20,7 @@ export const useJoinWorkspace = () => {
       const response = await client.api.workspaces[":workspaceId"]["join"]["$post"]({ param, json });
 
       if (!response.ok) {
-        throw new Error("Failed to join workspace");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to join workspace"));
       }
 
       return await response.json();
@@ -29,8 +30,8 @@ export const useJoinWorkspace = () => {
       queryClient.invalidateQueries({ queryKey: ["workspaces"] });
       queryClient.invalidateQueries({ queryKey: ["workspace", data.$id] });
     },
-    onError: () => {
-      toast.error("Failed to join workspace");
+    onError: (error) => {
+      toast.error(error.message || "Failed to join workspace");
     }
   });
 

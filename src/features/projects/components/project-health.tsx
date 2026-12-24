@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskEstimateBadge, TaskPriorityBadge } from "@/features/tasks/components/story-badges";
 import { format } from "date-fns";
 import {
   Bar,
@@ -22,11 +23,18 @@ import {
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, snakeCaseToTitleCase } from "@/lib/utils";
+import { dueDateToLocalDate } from "@/lib/dates";
 
 import { useGetProjectHealth } from "../api/use-get-project-health";
 
 interface ProjectHealthDashboardProps {
   projectId: string;
+  /**
+   * Show the "Top Risks" list. The project page hides it because the
+   * Bottleneck Finder next to it reports the same situations with evidence
+   * and linked stories; showing both repeated every risk twice.
+   */
+  showRisks?: boolean;
 }
 
 /**
@@ -62,7 +70,7 @@ const severityStyles: Record<string, string> = {
 const workloadChartConfig = {
   workload: {
     label: "Workload score",
-    color: "#3b82f6",
+    color: "var(--chart-workload, #3b82f6)",
   },
 } satisfies ChartConfig;
 
@@ -75,15 +83,16 @@ const HealthMetric = ({
   value: string | number;
   className?: string;
 }) => (
-  <div className="rounded-lg border bg-muted/30 p-3">
-    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+  // Labels wrap (and, for one long word in a wide font, hyphenate) inside the box.
+  <div className="min-w-0 rounded-lg border bg-muted/30 p-3">
+    <p className="hyphens-auto break-words text-[11px] font-medium uppercase leading-tight tracking-wide text-muted-foreground">
       {label}
     </p>
-    <p className={cn("mt-1 text-xl font-semibold", className)}>{value}</p>
+    <p className={cn("mt-1 truncate text-xl font-semibold", className)}>{value}</p>
   </div>
 );
 
-export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
+export const ProjectHealth = ({ projectId, showRisks = true }: ProjectHealthDashboardProps) => {
   const params = useParams();
   const workspaceId = params.workspaceId as string;
 
@@ -122,6 +131,25 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
     );
   }
 
+  // BUG-09: an empty project has nothing to score.
+  if (health.isEmpty) {
+    return (
+      <Card className="shadow-none">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Project Health</CardTitle>
+          <CardDescription>
+            Deterministic analysis of progress, deadlines and workload.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No stories yet. Health, risks and workload appear once this project has stories.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
   const workloadData = health.memberWorkloads
     .slice()
     .sort((a, b) => b.workloadScore - a.workloadScore)
@@ -148,6 +176,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
           <div className="flex items-center gap-3">
             <div className="text-right">
               <p
+                data-health-text={health.healthStatus}
                 className={cn(
                   "text-2xl font-bold leading-none",
                   scoreColors[health.healthStatus] ?? "text-foreground",
@@ -164,6 +193,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
             </div>
             <Badge
               variant="outline"
+              data-health-chip={health.healthStatus}
               className={cn(
                 "text-sm",
                 statusStyles[health.healthStatus] ?? "",
@@ -177,13 +207,14 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
 
       <CardContent className="flex flex-col gap-y-5">
         {/* ── Key metrics ─────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* As many columns as fit the card (it is half-width beside the risks panel), so labels never split mid-word. */}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3">
           <HealthMetric
             label="Completion"
             value={`${health.completionRate}%`}
             className={health.completionRate >= 75 ? "text-emerald-600" : undefined}
           />
-          <HealthMetric label="Total tasks" value={health.totalTasks} />
+          <HealthMetric label="Total stories" value={health.totalTasks} />
           <HealthMetric label="Completed" value={health.completedTasks} />
           <HealthMetric
             label="Overdue"
@@ -202,14 +233,11 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
               health.highPriorityPendingCount > 0 ? "text-amber-600" : undefined
             }
           />
-          <HealthMetric
-            label="In progress"
-            value={health.activeTasks}
-          />
-          <HealthMetric
-            label="Backlog"
-            value={health.backlogTasks}
-          />
+          {/* BUG-10: one card per Kanban column, so the numbers match the board. */}
+          <HealthMetric label="Backlog" value={health.statusDistribution.backlog} />
+          <HealthMetric label="To do" value={health.statusDistribution.todo} />
+          <HealthMetric label="In progress" value={health.statusDistribution.inProgress} />
+          <HealthMetric label="In review" value={health.statusDistribution.inReview} />
           <HealthMetric
             label="Overloaded members"
             value={health.overloadedMemberCount}
@@ -219,6 +247,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
           />
         </div>
 
+        {showRisks && (<>
         <DottedSeparator />
 
         {/* ── Top risks ───────────────────────────────────────────── */}
@@ -237,6 +266,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                     <p className="text-sm font-medium">{risk.title}</p>
                     <Badge
                       variant="outline"
+                      data-severity={risk.severity}
                       className={cn(
                         "shrink-0",
                         severityStyles[risk.severity] ?? "",
@@ -270,6 +300,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
             </ul>
           )}
         </section>
+        </>)}
 
         <DottedSeparator />
 
@@ -290,18 +321,17 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
                     {index + 1}
                   </span>
-                  <p className="min-w-0 flex-1 truncate text-sm font-medium">
+                  <p className="min-w-[10rem] flex-1 truncate text-sm font-medium" title={task.taskName}>
                     {task.taskName}
                   </p>
                   <span className="text-xs text-muted-foreground">
                     {task.assigneeName}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    Weight {task.weight}
-                  </span>
-                  {task.dueDate && (
+                  <TaskPriorityBadge priority={task.priority} />
+                  <TaskEstimateBadge weight={task.estimate} showEmpty={false} />
+                  {dueDateToLocalDate(task.dueDate) && (
                     <span className="text-xs text-muted-foreground">
-                      {format(new Date(task.dueDate), "MMM d, yyyy")}
+                      {format(dueDateToLocalDate(task.dueDate)!, "MMM d, yyyy")}
                     </span>
                   )}
                   <Badge variant="secondary" className="text-[11px]">
@@ -326,7 +356,7 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   Workload distribution
                 </h3>
                 <span className="text-[11px] text-muted-foreground">
-                  Red line = overloaded threshold ({OVERLOADED_THRESHOLD})
+                  Dashed red line = overloaded threshold ({OVERLOADED_THRESHOLD})
                 </span>
               </div>
               <ChartContainer
@@ -336,10 +366,19 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                 <BarChart
                   data={workloadData}
                   layout="vertical"
-                  margin={{ top: 4, right: 16, bottom: 4, left: 4 }}
+                  margin={{ top: 4, right: 24, bottom: 20, left: 4 }}
                 >
                   <CartesianGrid horizontal={false} />
-                  <XAxis type="number" hide />
+                  {/* BUG-26: a visible score axis whose range always includes
+                      the threshold, so the reference line is drawn. */}
+                  <XAxis
+                    type="number"
+                    domain={[0, (dataMax: number) => Math.max(Math.ceil(dataMax * 1.1), OVERLOADED_THRESHOLD + 5)]}
+                    allowDecimals={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11 }}
+                    label={{ value: "Workload score", position: "insideBottom", offset: -12, fontSize: 11 }}
+                  />
                   <YAxis
                     type="category"
                     dataKey="name"
@@ -350,8 +389,10 @@ export const ProjectHealth = ({ projectId }: ProjectHealthDashboardProps) => {
                   />
                   <ReferenceLine
                     x={OVERLOADED_THRESHOLD}
-                    stroke="#ef4444"
+                    stroke="var(--chart-threshold, #ef4444)"
                     strokeDasharray="4 4"
+                    ifOverflow="extendDomain"
+                    label={{ value: String(OVERLOADED_THRESHOLD), position: "top", fontSize: 10, fill: "var(--chart-threshold, #ef4444)" }}
                   />
                   <Bar
                     dataKey="score"

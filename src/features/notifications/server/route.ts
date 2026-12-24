@@ -6,6 +6,9 @@ import { Query } from "node-appwrite";
 import { sessionMiddleware } from "@/lib/session-middleware";
 import { DATABASE_ID, NOTIFICATIONS_ID } from "@/config";
 import { Notification } from "../types";
+import { loadAccess, projectScopeQueries } from "@/lib/server/authz";
+import { getDocumentOrNull } from "@/lib/server/documents";
+import { forbidden, notFound } from "@/lib/server/errors";
 
 const app = new Hono()
   .get(
@@ -17,22 +20,21 @@ const app = new Hono()
       const user = c.get("user");
       const { workspaceId } = c.req.valid("query");
 
+      const access = await loadAccess(databases, workspaceId, user.$id);
+      // G2: notifications about projects the caller can no longer see are not listed.
+      const scope = await projectScopeQueries(databases, access);
+
       const notifications = await databases.listDocuments<Notification>(
         DATABASE_ID,
         NOTIFICATIONS_ID,
         [
           Query.equal("workspaceId", workspaceId),
           Query.equal("recipientId", user.$id),
+          ...scope,
           Query.orderDesc("$createdAt"),
           Query.limit(50),
         ]
       );
-      console.log("🔔 Notifications fetched:", {
-        userId: user.$id,
-        workspaceId,
-        count: notifications.total,
-        documents: notifications.documents,
-      });
 
       return c.json({ data: notifications });
     }
@@ -45,15 +47,14 @@ const app = new Hono()
       const user = c.get("user");
       const { notificationId } = c.req.param();
 
-      const notification = await databases.getDocument<Notification>(
-        DATABASE_ID,
-        NOTIFICATIONS_ID,
-        notificationId
-      );
+      const notification = await getDocumentOrNull<Notification>(databases, NOTIFICATIONS_ID, notificationId);
+      if (!notification) throw notFound("Notification not found");
 
       if (notification.recipientId !== user.$id) {
-        return c.json({ error: "Unauthorized" }, 401);
+        throw forbidden("This notification belongs to someone else");
       }
+      // G2: only current members act on a workspace's notifications.
+      await loadAccess(databases, notification.workspaceId, user.$id);
 
       const updated = await databases.updateDocument<Notification>(
         DATABASE_ID,
@@ -75,6 +76,8 @@ const app = new Hono()
       const databases = c.get("databases");
       const user = c.get("user");
       const { workspaceId } = c.req.valid("json");
+      // G2: only current members act on a workspace's notifications.
+      await loadAccess(databases, workspaceId, user.$id);
 
       const notifications = await databases.listDocuments<Notification>(
         DATABASE_ID,

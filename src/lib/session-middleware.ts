@@ -1,21 +1,21 @@
 import "server-only";
 
-import { 
+import {
   Account,
   Client,
-  Databases,
   Models,
-  Storage,
   type Account as AccountType,
   type Databases as DatabasesType,
   type Storage as StorageType,
   type Users as UsersType,
 } from "node-appwrite";
 
-import { getCookie } from "hono/cookie";
+import { AppwriteException } from "node-appwrite";
+import { deleteCookie, getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 
 import { AUTH_COOKIE } from "@/features/auth/constants";
+import { createAdminClientSync } from "@/lib/appwrite";
 
 type AdditionalContext = {
   Variables: {
@@ -27,6 +27,11 @@ type AdditionalContext = {
   };
 };
 
+/**
+ * Identifies the signed-in user from their session, then gives the route
+ * the server's API-key clients for all database and storage access (F2).
+ * The session never touches data; routes enforce access themselves.
+ */
 export const sessionMiddleware = createMiddleware<AdditionalContext>(
   async (c, next) => {
     const client = new Client()
@@ -42,14 +47,25 @@ export const sessionMiddleware = createMiddleware<AdditionalContext>(
     client.setSession(session);
 
     const account = new Account(client);
-    const databases = new Databases(client);
-    const storage = new Storage(client);
 
-    const user = await account.get();
+    let user: Models.User<Models.Preferences>;
+    try {
+      user = await account.get();
+    } catch (error) {
+      // An expired or revoked session is a 401, not a 500 (BUG-08).
+      if (error instanceof AppwriteException && (error.code === 401 || error.code === 403)) {
+        deleteCookie(c, AUTH_COOKIE, { path: "/" });
+        return c.json({ error: "Unauthorized" }, 401);
+      }
+      throw error;
+    }
+
+    // Data access: the server API key only.
+    const admin = createAdminClientSync();
 
     c.set("account", account);
-    c.set("databases", databases);
-    c.set("storage", storage);
+    c.set("databases", admin.databases);
+    c.set("storage", admin.storage);
     c.set("user", user);
 
     await next();

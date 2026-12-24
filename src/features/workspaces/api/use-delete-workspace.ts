@@ -3,6 +3,7 @@ import { InferRequestType, InferResponseType } from "hono";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { client } from "@/lib/rpc";
+import { readApiError } from "@/lib/api-error";
 
 type ResponseType = InferResponseType<typeof client.api.workspaces[":workspaceId"]["$delete"], 200>;
 type RequestType = InferRequestType<typeof client.api.workspaces[":workspaceId"]["$delete"]>;
@@ -19,7 +20,7 @@ export const useDeleteWorkspace = () => {
       const response = await client.api.workspaces[":workspaceId"]["$delete"]({ param });
 
       if (!response.ok) {
-        throw new Error("Failed to delete workspace");
+        throw new Error(await readApiError(response as unknown as Response, "Failed to delete workspace"));
       }
 
       return await response.json();
@@ -29,8 +30,8 @@ export const useDeleteWorkspace = () => {
       queryClient.invalidateQueries({ queryKey: ["workspaces"] });
       queryClient.invalidateQueries({ queryKey: ["workspace", data.$id] });
     },
-    onError: () => {
-      toast.error("Failed to delete workspace");
+    onError: (error) => {
+      toast.error(error.message || "Failed to delete workspace");
     }
   });
 

@@ -2,50 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { SettingsIcon, UsersIcon, ActivityIcon, Bell } from "lucide-react";
-import { GoCheckCircle, GoCheckCircleFill, GoHome, GoHomeFill } from "react-icons/go";
+import { Activity, Bell, CircleCheck, House, Lightbulb, Settings, Users } from "lucide-react";
 
 import { useWorkspaceId } from "@/features/workspaces/hooks/use-workspace-id";
 
 import { cn } from "@/lib/utils";
 
 const routes = [
-  {
-    label: "Home",
-    href: "",
-    icon: GoHome,
-    activeIcon: GoHomeFill,
-  },
-  {
-    label: "My Stories",
-    href: "/tasks",
-    icon: GoCheckCircle,
-    activeIcon: GoCheckCircleFill,
-  },
-  {
-    label: "Notifications",
-    href: "/notifications",
-    icon: Bell,
-    activeIcon: Bell,
-  },
-  {
-    label: "Settings",
-    href: "/settings",
-    icon: SettingsIcon,
-    activeIcon: SettingsIcon,
-  },
-  {
-    label: "Members",
-    href: "/members",
-    icon: UsersIcon,
-    activeIcon: UsersIcon,
-  },
-  {
-    label: "Activity",
-    href: "/activity",
-    icon: ActivityIcon,
-    activeIcon: ActivityIcon,
-  },
+  { label: "Home", href: "", icon: House },
+  { label: "My Stories", href: "/tasks", icon: CircleCheck },
+  { label: "Insights", href: "/insights", icon: Lightbulb },
+  { label: "Notifications", href: "/notifications", icon: Bell },
+  { label: "Activity", href: "/activity", icon: Activity },
+  { label: "Members", href: "/members", icon: Users },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 export const Navigation = () => {
@@ -53,24 +23,30 @@ export const Navigation = () => {
   const pathname = usePathname();
 
   return (
-    <ul className="flex flex-col">
-      {routes.map((item) => {
-        const fullHref = `/workspaces/${workspaceId}${item.href}`
-        const isActive = pathname === fullHref;
-        const Icon = isActive ? item.activeIcon : item.icon;
+    <nav aria-label="Workspace">
+      <ul className="flex flex-col gap-0.5">
+        {routes.map((item) => {
+          const fullHref = `/workspaces/${workspaceId}${item.href}`;
+          const isActive = pathname === fullHref;
+          const Icon = item.icon;
 
-        return (
-          <Link key={item.href} href={fullHref}>
-            <div className={cn(
-              "flex items-center gap-2.5 p-2.5 rounded-md font-medium hover:text-primary transition text-neutral-500",
-              isActive && "bg-white shadow-sm hover:opacity-100 text-primary"
-            )}>
-              <Icon className="size-5 text-neutral-500" />
-              {item.label}
-            </div>
-          </Link>
-        )
-      })}
-    </ul>
+          return (
+            <li key={item.href}>
+              <Link
+                href={fullHref}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-md p-2.5 font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isActive && "bg-background text-primary shadow-sm hover:text-primary",
+                )}
+              >
+                <Icon className={cn("size-5", isActive ? "text-primary" : "text-muted-foreground")} aria-hidden />
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 };

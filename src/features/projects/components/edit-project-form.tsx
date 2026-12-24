@@ -8,10 +8,15 @@ import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeftIcon, ImageIcon } from "lucide-react";
 
+import { toast } from "sonner";
+import { checkImageFile } from "@/lib/image-upload";
+import { imageFieldForSubmit } from "@/lib/image-field";
+import { IMAGE_ACCEPT } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/hooks/use-confirm";
+import { useGetTasks } from "@/features/tasks/api/use-get-tasks";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DottedSeparator } from "@/components/dotted-separator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,15 +31,31 @@ import {
 
 import { Project } from "../types";
 import { updateProjectSchema } from "../schemas";
+
+/** The settings form edits name and icon; privacy is managed on the project members panel. */
+const projectFormSchema = updateProjectSchema.omit({ isPrivate: true });
 import { useUpdateProject } from "../api/use-update-project";
 import { useDeleteProject } from "../api/use-delete-project";
 
 interface EditProjectFormProps {
+  /** Only workspace admins may delete a project (enforced by the API). */
+  canDelete?: boolean;
+  /** Project admins edit settings (project.settings.edit); others see them read-only. */
+  canEdit?: boolean;
   onCancel?: () => void;
   initialValues: Project;
 };
 
-export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProps) => {
+/** What deleting a project removes (deleteProjectCascade), with the story count when known. */
+export function projectDeleteMessage(storyCount: number | undefined) {
+  const tail = "This can't be undone.";
+  if (storyCount === 0) return `It has no stories. ${tail}`;
+  if (storyCount === 1) return `Its 1 story, with its comments and notifications, is deleted too. ${tail}`;
+  if (storyCount === undefined) return `All of its stories, with their comments and notifications, are deleted too. ${tail}`;
+  return `All ${storyCount} of its stories, with their comments and notifications, are deleted too. ${tail}`;
+}
+
+export const EditProjectForm = ({ onCancel, initialValues, canDelete = false, canEdit = true }: EditProjectFormProps) => {
   const router = useRouter();
   const { mutate, isPending } = useUpdateProject();
   const {
@@ -42,16 +63,18 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
     isPending: isDeletingProject
   } = useDeleteProject();
 
+  // QA-17: name the project and say what goes with it, with the story count.
+  const storyCount = useGetTasks({ workspaceId: initialValues.workspaceId, projectId: initialValues.$id, limit: 1, enabled: canDelete }).data?.total;
   const [DeleteDialog, confirmDelete] = useConfirm(
-    "Delete Project",
-    "This action cannot be undone.",
+    `Delete "${initialValues.name}"?`,
+    projectDeleteMessage(storyCount),
     "destructive",
   );
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const form = useForm<z.infer<typeof updateProjectSchema>>({
-    resolver: zodResolver(updateProjectSchema),
+  const form = useForm<z.infer<typeof projectFormSchema>>({
+    resolver: zodResolver(projectFormSchema),
     defaultValues: {
       ...initialValues,
       image: initialValues.imageUrl ?? "",
@@ -72,10 +95,10 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
     });
   };
 
-  const onSubmit = (values: z.infer<typeof updateProjectSchema>) => {
+  const onSubmit = (values: z.infer<typeof projectFormSchema>) => {
     const finalValues = {
       ...values,
-      image: values.image instanceof File ? values.image : "",
+      image: imageFieldForSubmit(values.image, initialValues.imageUrl),
     };
 
     mutate({
@@ -87,6 +110,12 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const problem = checkImageFile(file);
+      if (problem) {
+        toast.error(problem);
+        e.target.value = "";
+        return;
+      }
       form.setValue("image", file);
     }
   };
@@ -109,8 +138,11 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
         </div>
         <CardContent className="p-7">
           <Form {...form}>
+            {!canEdit && (
+              <p className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">Only project admins can change these settings.</p>
+            )}
             <form onSubmit={form.handleSubmit(onSubmit)}>
-              <div className="flex flex-col gap-y-4">
+              <fieldset disabled={!canEdit} className="flex flex-col gap-y-4">
                 <FormField
                   control={form.control}
                   name="name"
@@ -162,12 +194,12 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
                         <div className="flex flex-col">
                           <p className="text-sm">Project Icon</p>
                           <p className="text-sm text-muted-foreground">
-                            JPG, PNG, SVG or JPEG, max 1mb
+                            PNG, JPEG, GIF or WebP, max 1 MB
                           </p>
                           <input
                             className="hidden"
                             type="file"
-                            accept=".jpg, .png, .jpeg, .svg"
+                            accept={IMAGE_ACCEPT}
                             ref={inputRef}
                             onChange={handleImageChange}
                             disabled={isPending}
@@ -205,9 +237,9 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
                     </div>
                   )}
                 />
-              </div>
-              <DottedSeparator className="py-7" />
-              <div className="flex items-center justify-between">
+              </fieldset>
+              <DottedSeparator className={cn("py-7", !canEdit && "hidden")} />
+              <div className={cn("flex items-center justify-between", !canEdit && "hidden")}>
                 <Button
                   type="button"
                   size="lg"
@@ -231,7 +263,8 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
         </CardContent>
       </Card>
 
-      <Card className="w-ful h-full border-none shadow-none">
+      {canDelete ? (
+      <Card className="w-full h-full border-none shadow-none">
         <CardContent className="p-7">
           <div className="flex flex-col">
            <h3 className="font-bold">Danger Zone</h3>
@@ -252,6 +285,9 @@ export const EditProjectForm = ({ onCancel, initialValues }: EditProjectFormProp
           </div>
         </CardContent>
       </Card>
+      ) : (
+        <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">Only workspace admins can delete a project.</p>
+      )}
     </div>
   );
 };
